@@ -1,0 +1,26 @@
+{
+  "_fixtureNote": "Hand-built from the spec and the EWS reference; not a recording.",
+  "Body": {
+    "__type": "GetFolderResponse:#Exchange",
+    "ResponseMessages": {
+      "Items": [
+        {
+          "__type": "FolderInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Folders": [
+            {
+              "__type": "CalendarFolder:#Exchange",
+              "FolderId": {
+                "Id": "folder-calendar",
+                "ChangeKey": "invented-change-key"
+              },
+              "DisplayName": "Calendar",
+              "TotalCount": 2
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

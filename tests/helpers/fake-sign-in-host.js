@@ -1,0 +1,48 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+// A stand-in for the Thunderbird sign-in window.
+
+export class FakeSignInHost {
+  /** Every call to openSignInPage, as {url, interactive}. */
+  openedPages = [];
+  clearSessionCount = 0;
+  /** Whether the Microsoft session cookies still allow a silent sign-in. */
+  hasValidSession = true;
+  /** When set, the page presents this token instead of a newly issued one. */
+  accessTokenToPresent = null;
+  #server;
+
+  /** @param {import("./fake-owa-server.js").FakeOwaServer} server */
+  constructor(server) {
+    this.#server = server;
+  }
+
+  async openSignInPage(url, { interactive, watch }) {
+    this.openedPages.push({ url, interactive });
+    if (!this.hasValidSession && !interactive) {
+      throw new Error("The sign-in page waited for the user");
+    }
+    // The page calls service.svc with its fresh token, as Outlook on the web does.
+    const hasSucceeded = await watch.onNetworkEvent({
+      kind: "requestHeaders",
+      url: watch.requestHeaderUrlPatterns[0],
+      headers: [
+        {
+          name: "Authorization",
+          value: `Bearer ${this.accessTokenToPresent ?? this.#server.issueAccessToken()}`,
+        },
+      ],
+    });
+    if (!hasSucceeded) {
+      throw new Error("The token was not accepted");
+    }
+    this.hasValidSession = true;
+  }
+
+  async clearSession() {
+    this.clearSessionCount += 1;
+    this.hasValidSession = false;
+  }
+}

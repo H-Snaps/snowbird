@@ -1,0 +1,299 @@
+{
+  "_fixtureNote": "Hand-built from the spec and the EWS reference; not a recording.",
+  "Header": {
+    "ServerVersionInfo": {
+      "MajorVersion": 15,
+      "MinorVersion": 20
+    }
+  },
+  "Body": {
+    "__type": "GetItemResponse:#Exchange",
+    "ResponseMessages": {
+      "Items": [
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "item-meeting",
+                "ChangeKey": "invented-change-key"
+              },
+              "Subject": "Project review",
+              "Start": "2026-11-05T14:00:00Z",
+              "End": "2026-11-05T15:00:00Z",
+              "UID": "uid-item-meeting",
+              "LastModifiedTime": "2026-11-02T09:15:00Z",
+              "DateTimeCreated": "2026-10-20T08:00:00Z",
+              "DateTimeStamp": "2026-11-02T09:15:00Z",
+              "Sensitivity": "Normal",
+              "Importance": "Normal",
+              "IsAllDayEvent": false,
+              "IsCancelled": false,
+              "LegacyFreeBusyStatus": "Busy",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "Olive Organiser",
+                  "EmailAddress": "olive.organiser@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "StartTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "EndTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "Categories": ["Projects", "Quarterly"],
+              "EnhancedLocation": {
+                "DisplayName": "Room 4.12"
+              },
+              "Body": {
+                "BodyType": "HTML",
+                "Value": "<html><body><p>Agenda &amp; notes</p></body></html>"
+              },
+              "TextBody": {
+                "BodyType": "Text",
+                "Value": "Agenda & notes"
+              },
+              "RequiredAttendees": [
+                {
+                  "Mailbox": {
+                    "Name": "Olive Organiser",
+                    "EmailAddress": "olive.organiser@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Organizer"
+                },
+                {
+                  "Mailbox": {
+                    "Name": "Una User",
+                    "EmailAddress": "una.user@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Tentative"
+                },
+                {
+                  "Mailbox": {
+                    "Name": "Derek Decliner",
+                    "EmailAddress": "derek.decliner@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Decline"
+                }
+              ],
+              "OptionalAttendees": [
+                {
+                  "Mailbox": {
+                    "Name": "Opal Optional",
+                    "EmailAddress": "opal.optional@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "NoResponseReceived"
+                },
+                {
+                  "Mailbox": {
+                    "Name": "Alan Accepter",
+                    "EmailAddress": "alan.accepter@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Accept"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "item-all-day",
+                "ChangeKey": "invented-change-key"
+              },
+              "Subject": "Company holiday",
+              "Start": "2026-12-24T00:00:00Z",
+              "End": "2026-12-25T00:00:00Z",
+              "UID": "uid-item-all-day",
+              "LastModifiedTime": "2026-11-02T09:15:00Z",
+              "DateTimeCreated": "2026-10-20T08:00:00Z",
+              "DateTimeStamp": "2026-11-02T09:15:00Z",
+              "Sensitivity": "Normal",
+              "Importance": "Normal",
+              "IsAllDayEvent": true,
+              "IsCancelled": false,
+              "LegacyFreeBusyStatus": "Free",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "Olive Organiser",
+                  "EmailAddress": "olive.organiser@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "StartTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "EndTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "Categories": []
+            }
+          ]
+        },
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "item-cancelled",
+                "ChangeKey": "invented-change-key"
+              },
+              "Subject": "Canceled: Budget planning",
+              "Start": "2026-11-06T10:00:00Z",
+              "End": "2026-11-06T10:30:00Z",
+              "UID": "uid-item-cancelled",
+              "LastModifiedTime": "2026-11-02T09:15:00Z",
+              "DateTimeCreated": "2026-10-20T08:00:00Z",
+              "DateTimeStamp": "2026-11-02T09:15:00Z",
+              "Sensitivity": "Normal",
+              "Importance": "Normal",
+              "IsAllDayEvent": false,
+              "IsCancelled": true,
+              "LegacyFreeBusyStatus": "Busy",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "Olive Organiser",
+                  "EmailAddress": "olive.organiser@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "StartTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "EndTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "Categories": [],
+              "MyResponseType": "NoResponseReceived"
+            }
+          ]
+        },
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "item-private",
+                "ChangeKey": "invented-change-key"
+              },
+              "Subject": "Dentist",
+              "Start": "2026-11-09T16:00:00Z",
+              "End": "2026-11-09T17:00:00Z",
+              "UID": "uid-item-private",
+              "LastModifiedTime": "2026-11-02T09:15:00Z",
+              "DateTimeCreated": "2026-10-20T08:00:00Z",
+              "DateTimeStamp": "2026-11-02T09:15:00Z",
+              "Sensitivity": "Private",
+              "Importance": "Normal",
+              "IsAllDayEvent": false,
+              "IsCancelled": false,
+              "LegacyFreeBusyStatus": "OOF",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "Una User",
+                  "EmailAddress": "una.user@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "StartTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "EndTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "Categories": [],
+              "MyResponseType": "Organizer"
+            }
+          ]
+        },
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "item-new-york",
+                "ChangeKey": "invented-change-key"
+              },
+              "Subject": "Call with the New York office",
+              "Start": "2026-07-14T14:00:00Z",
+              "End": "2026-07-14T15:00:00Z",
+              "UID": "uid-item-new-york",
+              "LastModifiedTime": "2026-11-02T09:15:00Z",
+              "DateTimeCreated": "2026-10-20T08:00:00Z",
+              "DateTimeStamp": "2026-11-02T09:15:00Z",
+              "Sensitivity": "Confidential",
+              "Importance": "Normal",
+              "IsAllDayEvent": false,
+              "IsCancelled": false,
+              "LegacyFreeBusyStatus": "Busy",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "Olive Organiser",
+                  "EmailAddress": "olive.organiser@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "StartTimeZone": {
+                "Id": "Eastern Standard Time",
+                "Name": "(UTC-05:00) Eastern Time (US & Canada)"
+              },
+              "EndTimeZone": {
+                "Id": "Eastern Standard Time",
+                "Name": "(UTC-05:00) Eastern Time (US & Canada)"
+              },
+              "Categories": [],
+              "MyResponseType": "Accept"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

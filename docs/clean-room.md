@@ -25,10 +25,10 @@ in section 9 of the spec and its updated sections 4.2 and 4.3.
 | 7 | Can two calendar items share one `UID`, and if so how should they be keyed? | Spec 1.4: unknown. Key the cache by `sourceId`; on a shared UID, log it and keep the most recently modified item in the Thunderbird calendar. |
 | 8 | What GetItem batch size should be used? The spec gives none. | Spec 1.4: up to 50 ids per request. |
 | 9 | Should `signOut()` also clear the Microsoft session cookies in the add-on's container? | Spec 1.4: yes, the token and every cookie in the add-on's container. |
-| 10 | May the engine's cache be backed by the Thunderbird calendar itself (items) plus `storage.local` (sync state), rather than a second copy of every event? | open |
-| 11 | Are `windows-iana`, `ical.js` and `luxon` acceptable as vendored libraries? | open |
-| 12 | How should the developer setting write sanitised responses to a local folder? A WebExtension can't write to a chosen folder without the `downloads` permission or privileged code, and 4.2 says to request nothing broader. | open |
-| 13 | Should work be committed and pushed to `claude/snowbird-implementation` as it progresses? | open |
+| 10 | May the engine's cache be backed by the Thunderbird calendar itself (items) plus `storage.local` (sync state), rather than a second copy of every event? | User, 2026-12-16: yes. |
+| 11 | Are `windows-iana`, `ical.js` and `luxon` acceptable as vendored libraries? | User, 2026-12-16: yes. |
+| 12 | How should the developer setting write sanitised responses to a local folder? A WebExtension can't write to a chosen folder without the `downloads` permission or privileged code, and 4.2 says to request nothing broader. | User, 2026-12-16: add the `downloads` permission and save into a `snowbird-fixtures` folder inside the downloads folder. |
+| 13 | Should work be committed and pushed to `claude/snowbird-implementation` as it progresses? | User, 2026-12-16: commit as you go. |
 
 ## External sources
 

@@ -1,0 +1,16 @@
+{
+  "_fixtureNote": "Hand-built from the spec and the EWS reference; not a recording.",
+  "Body": {
+    "__type": "GetItemResponse:#Exchange",
+    "ResponseMessages": {
+      "Items": [
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseClass": "Error",
+          "ResponseCode": "ErrorItemNotFound",
+          "MessageText": "The specified object was not found in the store."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,350 @@
+{
+  "_fixtureNote": "Hand-built from the spec and the EWS reference; not a recording.",
+  "Header": {
+    "ServerVersionInfo": {
+      "MajorVersion": 15,
+      "MinorVersion": 20
+    }
+  },
+  "Body": {
+    "__type": "GetItemResponse:#Exchange",
+    "ResponseMessages": {
+      "Items": [
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "item-daily",
+                "ChangeKey": "invented-change-key"
+              },
+              "Subject": "Daily stand-up",
+              "Start": "2026-11-02T09:00:00Z",
+              "End": "2026-11-02T09:15:00Z",
+              "UID": "uid-item-daily",
+              "LastModifiedTime": "2026-11-02T09:15:00Z",
+              "DateTimeCreated": "2026-10-20T08:00:00Z",
+              "DateTimeStamp": "2026-11-02T09:15:00Z",
+              "Sensitivity": "Normal",
+              "Importance": "Normal",
+              "IsAllDayEvent": false,
+              "IsCancelled": false,
+              "LegacyFreeBusyStatus": "Busy",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "Olive Organiser",
+                  "EmailAddress": "olive.organiser@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "StartTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "EndTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "Categories": [],
+              "Recurrence": {
+                "RecurrencePattern": {
+                  "Interval": 2,
+                  "__type": "DailyRecurrence:#Exchange"
+                },
+                "RecurrenceRange": {
+                  "__type": "NumberedRecurrence:#Exchange",
+                  "StartDate": "2026-11-02+00:00",
+                  "NumberOfOccurrences": 10
+                }
+              }
+            }
+          ]
+        },
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "item-weekly",
+                "ChangeKey": "invented-change-key"
+              },
+              "Subject": "Team meeting",
+              "Start": "2026-11-02T11:00:00Z",
+              "End": "2026-11-02T12:00:00Z",
+              "UID": "uid-item-weekly",
+              "LastModifiedTime": "2026-11-02T09:15:00Z",
+              "DateTimeCreated": "2026-10-20T08:00:00Z",
+              "DateTimeStamp": "2026-11-02T09:15:00Z",
+              "Sensitivity": "Normal",
+              "Importance": "Normal",
+              "IsAllDayEvent": false,
+              "IsCancelled": false,
+              "LegacyFreeBusyStatus": "Busy",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "Olive Organiser",
+                  "EmailAddress": "olive.organiser@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "StartTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "EndTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "Categories": [],
+              "Recurrence": {
+                "RecurrencePattern": {
+                  "Interval": 1,
+                  "DaysOfWeek": "Monday Wednesday",
+                  "FirstDayOfWeek": "Monday",
+                  "__type": "WeeklyRecurrence:#Exchange"
+                },
+                "RecurrenceRange": {
+                  "__type": "EndDateRecurrence:#Exchange",
+                  "StartDate": "2026-11-02+00:00",
+                  "EndDate": "2027-03-31+00:00"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "item-absolute-monthly",
+                "ChangeKey": "invented-change-key"
+              },
+              "Subject": "Monthly report",
+              "Start": "2026-11-15T10:00:00Z",
+              "End": "2026-11-15T11:00:00Z",
+              "UID": "uid-item-absolute-monthly",
+              "LastModifiedTime": "2026-11-02T09:15:00Z",
+              "DateTimeCreated": "2026-10-20T08:00:00Z",
+              "DateTimeStamp": "2026-11-02T09:15:00Z",
+              "Sensitivity": "Normal",
+              "Importance": "Normal",
+              "IsAllDayEvent": false,
+              "IsCancelled": false,
+              "LegacyFreeBusyStatus": "Busy",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "Olive Organiser",
+                  "EmailAddress": "olive.organiser@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "StartTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "EndTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "Categories": [],
+              "Recurrence": {
+                "RecurrencePattern": {
+                  "Interval": 1,
+                  "DayOfMonth": 15,
+                  "__type": "AbsoluteMonthlyRecurrence:#Exchange"
+                },
+                "RecurrenceRange": {
+                  "__type": "NoEndRecurrence:#Exchange",
+                  "StartDate": "2026-11-02+00:00"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "item-relative-monthly",
+                "ChangeKey": "invented-change-key"
+              },
+              "Subject": "Board meeting",
+              "Start": "2026-11-24T13:00:00Z",
+              "End": "2026-11-24T15:00:00Z",
+              "UID": "uid-item-relative-monthly",
+              "LastModifiedTime": "2026-11-02T09:15:00Z",
+              "DateTimeCreated": "2026-10-20T08:00:00Z",
+              "DateTimeStamp": "2026-11-02T09:15:00Z",
+              "Sensitivity": "Normal",
+              "Importance": "Normal",
+              "IsAllDayEvent": false,
+              "IsCancelled": false,
+              "LegacyFreeBusyStatus": "Busy",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "Olive Organiser",
+                  "EmailAddress": "olive.organiser@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "StartTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "EndTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "Categories": [],
+              "Recurrence": {
+                "RecurrencePattern": {
+                  "Interval": 3,
+                  "DaysOfWeek": "Tuesday",
+                  "DayOfWeekIndex": "Last",
+                  "__type": "RelativeMonthlyRecurrence:#Exchange"
+                },
+                "RecurrenceRange": {
+                  "__type": "NoEndRecurrence:#Exchange",
+                  "StartDate": "2026-11-02+00:00"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "item-absolute-yearly",
+                "ChangeKey": "invented-change-key"
+              },
+              "Subject": "Anniversary",
+              "Start": "2026-06-12T00:00:00Z",
+              "End": "2026-06-13T00:00:00Z",
+              "UID": "uid-item-absolute-yearly",
+              "LastModifiedTime": "2026-11-02T09:15:00Z",
+              "DateTimeCreated": "2026-10-20T08:00:00Z",
+              "DateTimeStamp": "2026-11-02T09:15:00Z",
+              "Sensitivity": "Normal",
+              "Importance": "Normal",
+              "IsAllDayEvent": true,
+              "IsCancelled": false,
+              "LegacyFreeBusyStatus": "Busy",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "Olive Organiser",
+                  "EmailAddress": "olive.organiser@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "StartTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "EndTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "Categories": [],
+              "Recurrence": {
+                "RecurrencePattern": {
+                  "Month": "June",
+                  "DayOfMonth": 12,
+                  "__type": "AbsoluteYearlyRecurrence:#Exchange"
+                },
+                "RecurrenceRange": {
+                  "__type": "NoEndRecurrence:#Exchange",
+                  "StartDate": "2026-11-02+00:00"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "item-relative-yearly",
+                "ChangeKey": "invented-change-key"
+              },
+              "Subject": "Annual general meeting",
+              "Start": "2026-05-01T09:00:00Z",
+              "End": "2026-05-01T12:00:00Z",
+              "UID": "uid-item-relative-yearly",
+              "LastModifiedTime": "2026-11-02T09:15:00Z",
+              "DateTimeCreated": "2026-10-20T08:00:00Z",
+              "DateTimeStamp": "2026-11-02T09:15:00Z",
+              "Sensitivity": "Normal",
+              "Importance": "Normal",
+              "IsAllDayEvent": false,
+              "IsCancelled": false,
+              "LegacyFreeBusyStatus": "Busy",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "Olive Organiser",
+                  "EmailAddress": "olive.organiser@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "StartTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "EndTimeZone": {
+                "Id": "GMT Standard Time",
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
+              },
+              "Categories": [],
+              "Recurrence": {
+                "RecurrencePattern": {
+                  "DaysOfWeek": "Weekday",
+                  "DayOfWeekIndex": "First",
+                  "Month": "May",
+                  "__type": "RelativeYearlyRecurrence:#Exchange"
+                },
+                "RecurrenceRange": {
+                  "__type": "NoEndRecurrence:#Exchange",
+                  "StartDate": "2026-11-02+00:00"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

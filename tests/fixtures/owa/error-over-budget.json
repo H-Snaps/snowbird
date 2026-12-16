@@ -1,0 +1,7 @@
+{
+  "_fixtureNote": "Hand-built from the spec and the EWS reference; not a recording.",
+  "Body": {
+    "ExceptionName": "OverBudgetException",
+    "FaultMessage": "This operation exceeds the throttling budget for policy part 'MaxConcurrency', policy value '3', Budget type: 'Owa'."
+  }
+}

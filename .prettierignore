@@ -1,0 +1,7 @@
+src/vendor/
+dist/
+LICENSE
+package-lock.json
+snowbird-spec.md
+docs/
+tests/fixtures/

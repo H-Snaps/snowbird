@@ -1,0 +1,195 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+// A stand-in for OWA's service.svc, with just the behaviour the spec describes.
+
+const HTTP_STATUS_OK = 200;
+const HTTP_STATUS_UNAUTHORIZED = 401;
+const BEARER_PREFIX = "Bearer ";
+const DESCENDING = "Descending";
+
+function jsonResponse(content, status = HTTP_STATUS_OK) {
+  return new Response(JSON.stringify(content), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function successResult(fields) {
+  return { ResponseCode: "NoError", ResponseClass: "Success", ...fields };
+}
+
+function resultsBody(results) {
+  return { Body: { ResponseMessages: { Items: results } } };
+}
+
+export class FakeOwaServer {
+  /** Every request received, as {action, body, accessToken}. */
+  requests = [];
+  #itemsById = new Map();
+  #validAccessTokens = new Set();
+  #issuedTokenCount = 0;
+  #plannedResponders = [];
+  #runningRequestCount = 0;
+  highestParallelRequestCount = 0;
+  /**
+   * When set, sees every request first; a Response it returns replaces the
+   * normal one.
+   *
+   * @type {((request: object, signal: AbortSignal) => Response|null|Promise<Response|null>)|null}
+   */
+  interceptor = null;
+
+  /** Bound, so it can be passed around as `fetch`. */
+  fetch = async (url, options) => {
+    const request = {
+      action: options.headers.Action,
+      body: JSON.parse(options.body).Body,
+      accessToken: options.headers.Authorization.slice(BEARER_PREFIX.length),
+    };
+    this.requests.push(request);
+    this.#runningRequestCount += 1;
+    this.highestParallelRequestCount = Math.max(
+      this.highestParallelRequestCount,
+      this.#runningRequestCount,
+    );
+    try {
+      // Yields, so parallel callers really overlap.
+      await new Promise((resolve) => setImmediate(resolve));
+      return await this.#respond(request, options.signal);
+    } finally {
+      this.#runningRequestCount -= 1;
+    }
+  };
+
+  /** Adds or replaces a calendar item, given in OWA's own format. */
+  putItem(owaItem) {
+    this.#itemsById.set(owaItem.ItemId.Id, owaItem);
+  }
+
+  /** Adds a minimal single event. */
+  putSimpleEvent(itemId, lastModifiedTime, subject = `Event ${itemId}`) {
+    this.putItem({
+      ItemId: { Id: itemId },
+      UID: `uid-${itemId}`,
+      Subject: subject,
+      Start: "2026-11-05T14:00:00Z",
+      End: "2026-11-05T15:00:00Z",
+      LastModifiedTime: lastModifiedTime,
+      StartTimeZone: { Id: "UTC" },
+    });
+  }
+
+  removeItem(itemId) {
+    this.#itemsById.delete(itemId);
+  }
+
+  issueAccessToken() {
+    this.#issuedTokenCount += 1;
+    const accessToken = `access-token-${this.#issuedTokenCount}`;
+    this.acceptAccessToken(accessToken);
+    return accessToken;
+  }
+
+  acceptAccessToken(accessToken) {
+    this.#validAccessTokens.add(accessToken);
+  }
+
+  expireAllAccessTokens() {
+    this.#validAccessTokens.clear();
+  }
+
+  /**
+   * Makes the next request for `action` get `responder`'s result instead of
+   * the normal one.
+   *
+   * @param {string} action
+   * @param {(request: object, signal: AbortSignal) => Response|Promise<Response>} responder
+   */
+  respondOnce(action, responder) {
+    this.#plannedResponders.push({ action, responder });
+  }
+
+  /** Makes the next request for `action` stall until it is aborted. */
+  stallOnce(action) {
+    this.respondOnce(
+      action,
+      (request, signal) =>
+        new Promise((resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+    );
+  }
+
+  requestsFor(action) {
+    return this.requests.filter((request) => request.action === action);
+  }
+
+  async #respond(request, signal) {
+    const plannedIndex = this.#plannedResponders.findIndex(
+      (planned) => planned.action === request.action,
+    );
+    if (plannedIndex !== -1) {
+      const [planned] = this.#plannedResponders.splice(plannedIndex, 1);
+      return planned.responder(request, signal);
+    }
+    const interceptedResponse = await this.interceptor?.(request, signal);
+    if (interceptedResponse) {
+      return interceptedResponse;
+    }
+    if (!this.#validAccessTokens.has(request.accessToken)) {
+      return new Response("", { status: HTTP_STATUS_UNAUTHORIZED });
+    }
+    switch (request.action) {
+      case "FindItem":
+        return jsonResponse(this.#findItem(request.body));
+      case "GetItem":
+        return jsonResponse(this.#getItem(request.body));
+      case "GetFolder":
+        return jsonResponse(
+          resultsBody([successResult({ Folders: [{ DisplayName: "Calendar" }] })]),
+        );
+      default:
+        throw new Error(`The fake server does not know ${request.action}`);
+    }
+  }
+
+  #findItem(body) {
+    const direction = body.SortOrder[0].Order === DESCENDING ? -1 : 1;
+    const sortedItems = [...this.#itemsById.values()].sort(
+      (first, second) =>
+        direction * (Date.parse(first.LastModifiedTime) - Date.parse(second.LastModifiedTime)),
+    );
+    const { Offset: offset, MaxEntriesReturned: pageSize } = body.Paging;
+    const pageItems = sortedItems.slice(offset, offset + pageSize);
+    return resultsBody([
+      successResult({
+        RootFolder: {
+          TotalItemsInView: sortedItems.length,
+          IndexedPagingOffset: offset + pageItems.length,
+          Items: pageItems.map((item) => ({
+            ItemId: item.ItemId,
+            LastModifiedTime: item.LastModifiedTime,
+          })),
+        },
+      }),
+    ]);
+  }
+
+  #getItem(body) {
+    return resultsBody(
+      body.ItemIds.map(({ Id: itemId }) =>
+        this.#itemsById.has(itemId)
+          ? successResult({ Items: [this.#itemsById.get(itemId)] })
+          : {
+              ResponseClass: "Error",
+              ResponseCode: "ErrorItemNotFound",
+              MessageText: "Not found.",
+            },
+      ),
+    );
+  }
+}
+
+export { jsonResponse };

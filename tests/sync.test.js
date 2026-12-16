@@ -1,0 +1,598 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+// The sync engine and the OWA source working together against a fake server.
+
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  SessionExpiredError,
+  SignInRequiredError,
+  ThrottledError,
+} from "../src/connection/calendar-source.js";
+import { OwaLimits } from "../src/connection/owa/owa-calendar-source.js";
+import { SyncStatus } from "../src/sync/sync-engine.js";
+import {
+  DEFAULT_REQUEST_TIME_LIMIT_MS,
+  DEFAULT_SYNC_TIME_LIMIT_MS,
+  RequestTimeLimitError,
+  SyncTimeLimitError,
+} from "../src/sync/time-limits.js";
+import { jsonResponse } from "./helpers/fake-owa-server.js";
+import {
+  advanceClock,
+  createRecordingLog,
+  createSyncSetup,
+  loadFixture,
+  minutesAfterStart,
+  settle,
+  useFakeClock,
+} from "./helpers/test-support.js";
+
+const HTTP_STATUS_SERVER_ERROR = 500;
+const HTTP_STATUS_UNAUTHORIZED = 401;
+const SMALL_CALENDAR_EVENT_COUNT = 10;
+
+function addEvents(server, count, firstNumber = 1) {
+  for (let number = firstNumber; number < firstNumber + count; number += 1) {
+    server.putSimpleEvent(`item-${number}`, minutesAfterStart(number));
+  }
+}
+
+function removeEvents(server, count, firstNumber = 1) {
+  for (let number = firstNumber; number < firstNumber + count; number += 1) {
+    server.removeItem(`item-${number}`);
+  }
+}
+
+function sourceIdsOfEvents(count, firstNumber = 1) {
+  return Array.from({ length: count }, (unused, index) => `item-${firstNumber + index}`).sort();
+}
+
+async function syncSuccessfully(engine) {
+  const result = await engine.sync();
+  assert.equal(result.status, SyncStatus.COMPLETED, result.error?.stack);
+}
+
+/** Builds a setup whose first sync of `eventCount` events has already run. */
+async function createSyncedSetup(eventCount, setupOptions) {
+  const setup = createSyncSetup(setupOptions);
+  addEvents(setup.server, eventCount);
+  await syncSuccessfully(setup.engine);
+  setup.server.requests.length = 0;
+  return setup;
+}
+
+/** Makes the FindItem request with this number (counting from 1) get `respond`'s reply. */
+function interceptFindItemNumber(server, findItemNumber, respond) {
+  let seenFindItemCount = 0;
+  server.interceptor = (request, signal) => {
+    if (request.action !== "FindItem") {
+      return null;
+    }
+    seenFindItemCount += 1;
+    return seenFindItemCount === findItemNumber ? respond(request, signal) : null;
+  };
+}
+
+function isIdListing(request) {
+  return (
+    request.action === "FindItem" &&
+    request.body.Paging.MaxEntriesReturned === OwaLimits.ID_LISTING_PAGE_SIZE
+  );
+}
+
+function pageSizesOfChangeListings(server) {
+  return server
+    .requestsFor("FindItem")
+    .filter((request) => !isIdListing(request))
+    .map((request) => request.body.Paging.MaxEntriesReturned);
+}
+
+describe("first sync", () => {
+  it("pages through everything, oldest change first", async () => {
+    const { server, cache, engine } = createSyncSetup();
+    const eventCount = OwaLimits.FIRST_SYNC_PAGE_SIZE * 2 + 30;
+    addEvents(server, eventCount);
+
+    await syncSuccessfully(engine);
+
+    assert.deepEqual(cache.sourceIds, sourceIdsOfEvents(eventCount));
+    const findItemRequests = server.requestsFor("FindItem");
+    assert.equal(findItemRequests.length, 3);
+    assert.ok(findItemRequests.every((request) => request.body.SortOrder[0].Order === "Ascending"));
+    assert.ok((await cache.getState()).isFirstSyncComplete);
+  });
+
+  it("fetches details in batches of at most 50, at most 5 at a time", async () => {
+    const { server, engine } = createSyncSetup();
+    addEvents(server, OwaLimits.FIRST_SYNC_PAGE_SIZE);
+
+    await syncSuccessfully(engine);
+
+    const batchSizes = server.requestsFor("GetItem").map((request) => request.body.ItemIds.length);
+    assert.deepEqual(batchSizes, [50, 50, 50, 50, 50]);
+    assert.ok(server.highestParallelRequestCount <= OwaLimits.INITIAL_CONCURRENCY);
+  });
+
+  it("does not look for deletions", async () => {
+    const { server, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+
+    await syncSuccessfully(engine);
+
+    assert.equal(server.requests.filter(isIdListing).length, 0);
+  });
+
+  it("carries on from where an interrupted sync stopped", async () => {
+    const { server, cache, engine, createSource, createEngine } = createSyncSetup();
+    const eventCount = OwaLimits.FIRST_SYNC_PAGE_SIZE * 3;
+    addEvents(server, eventCount);
+    interceptFindItemNumber(server, 3, () => jsonResponse({}, HTTP_STATUS_SERVER_ERROR));
+
+    const interruptedResult = await engine.sync();
+
+    assert.equal(interruptedResult.status, SyncStatus.FAILED);
+    assert.equal(cache.sourceIds.length, OwaLimits.FIRST_SYNC_PAGE_SIZE * 2);
+    assert.equal((await cache.getState()).isFirstSyncComplete, false);
+
+    // A restart loses everything but the cache and its saved state.
+    server.interceptor = null;
+    server.requests.length = 0;
+    await syncSuccessfully(createEngine(createSource()));
+
+    assert.deepEqual(cache.sourceIds, sourceIdsOfEvents(eventCount));
+    const resumedFindItems = server.requestsFor("FindItem");
+    assert.equal(resumedFindItems.length, 1);
+    assert.equal(
+      resumedFindItems[0].body.Paging.Offset,
+      OwaLimits.FIRST_SYNC_PAGE_SIZE * 2 - OwaLimits.FIRST_SYNC_PAGE_OVERLAP,
+    );
+  });
+
+  it("still fetches an item that slid into an already-read position", async () => {
+    const { server, cache, engine, createSource, createEngine } = createSyncSetup();
+    addEvents(server, OwaLimits.FIRST_SYNC_PAGE_SIZE * 2);
+    interceptFindItemNumber(server, 2, () => jsonResponse({}, HTTP_STATUS_SERVER_ERROR));
+    await engine.sync();
+    server.interceptor = null;
+    // Deleting an already-read item moves every later item one place earlier.
+    server.removeItem("item-1");
+
+    await syncSuccessfully(createEngine(createSource()));
+
+    const firstUnreadSourceId = `item-${OwaLimits.FIRST_SYNC_PAGE_SIZE + 1}`;
+    assert.ok(cache.sourceIds.includes(firstUnreadSourceId));
+    assert.equal(cache.sourceIds.length, OwaLimits.FIRST_SYNC_PAGE_SIZE * 2);
+  });
+});
+
+describe("incremental sync", () => {
+  const SYNCED_EVENT_COUNT = 60;
+
+  it("reads newest change first and stops at the high-water mark", async () => {
+    const { server, cache, engine } = await createSyncedSetup(SYNCED_EVENT_COUNT);
+    server.putSimpleEvent("item-10", minutesAfterStart(100), "Changed event");
+    server.putSimpleEvent("item-61", minutesAfterStart(101), "New event");
+
+    await syncSuccessfully(engine);
+
+    assert.equal(cache.eventsBySourceId.get("item-10").title, "Changed event");
+    assert.equal(cache.eventsBySourceId.get("item-61").title, "New event");
+    const [changeListing] = server.requestsFor("FindItem");
+    assert.equal(changeListing.body.SortOrder[0].Order, "Descending");
+    assert.deepEqual(pageSizesOfChangeListings(server), [OwaLimits.INCREMENTAL_FIRST_PAGE_SIZE]);
+    // The item at the mark is fetched again along with the two changes.
+    assert.deepEqual(
+      server.requestsFor("GetItem")[0].body.ItemIds.map((itemId) => itemId.Id),
+      ["item-61", "item-10", `item-${SYNCED_EVENT_COUNT}`],
+    );
+  });
+
+  it("reads larger pages when the first small page is all new", async () => {
+    const changedEventCount = 12;
+    const { server, cache, engine } = await createSyncedSetup(SYNCED_EVENT_COUNT);
+    for (let number = 1; number <= changedEventCount; number += 1) {
+      server.putSimpleEvent(`item-${number}`, minutesAfterStart(100 + number), "Changed event");
+    }
+
+    await syncSuccessfully(engine);
+
+    assert.deepEqual(pageSizesOfChangeListings(server), [
+      OwaLimits.INCREMENTAL_FIRST_PAGE_SIZE,
+      OwaLimits.INCREMENTAL_PAGE_SIZE,
+    ]);
+    const changedTitles = sourceIdsOfEvents(changedEventCount).map(
+      (sourceId) => cache.eventsBySourceId.get(sourceId).title,
+    );
+    assert.ok(changedTitles.every((title) => title === "Changed event"));
+  });
+
+  it("moves the mark forward, so old changes are not read twice", async () => {
+    const { server, engine } = await createSyncedSetup(SYNCED_EVENT_COUNT);
+    server.putSimpleEvent("item-10", minutesAfterStart(100), "Changed event");
+    await syncSuccessfully(engine);
+    server.requests.length = 0;
+
+    await syncSuccessfully(engine);
+
+    assert.deepEqual(
+      server.requestsFor("GetItem")[0].body.ItemIds.map((itemId) => itemId.Id),
+      ["item-10"],
+    );
+  });
+
+  it("does not store an event again when nothing changed", async () => {
+    const { cache, engine } = await createSyncedSetup(SYNCED_EVENT_COUNT);
+    let storedEventCount = 0;
+    const originalPut = cache.put.bind(cache);
+    cache.put = async (events) => {
+      storedEventCount += events.length;
+      await originalPut(events);
+    };
+
+    await syncSuccessfully(engine);
+
+    assert.equal(storedEventCount, 0);
+  });
+});
+
+describe("deletion safety", () => {
+  it("removes a deleted event at the next sync", async () => {
+    const { server, cache, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT);
+    server.removeItem("item-3");
+
+    await syncSuccessfully(engine);
+
+    assert.equal(cache.sourceIds.includes("item-3"), false);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT - 1);
+  });
+
+  it("never deletes on a partial listing", async () => {
+    const log = createRecordingLog();
+    const { server, cache, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT, { log });
+    const listedSourceIds = sourceIdsOfEvents(SMALL_CALENDAR_EVENT_COUNT - 1);
+    // The second FindItem of an incremental sync is the full id listing.
+    interceptFindItemNumber(server, 2, () =>
+      jsonResponse({
+        Body: {
+          ResponseMessages: {
+            Items: [
+              {
+                ResponseClass: "Success",
+                RootFolder: {
+                  TotalItemsInView: SMALL_CALENDAR_EVENT_COUNT,
+                  IndexedPagingOffset: SMALL_CALENDAR_EVENT_COUNT,
+                  Items: listedSourceIds.map((sourceId) => ({ ItemId: { Id: sourceId } })),
+                },
+              },
+            ],
+          },
+        },
+      }),
+    );
+
+    await syncSuccessfully(engine);
+
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+    assert.ok(log.messages.some((message) => message.includes("Skipping deletions")));
+  });
+
+  it("never deletes every cached event", async () => {
+    const { server, cache, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT);
+    removeEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+
+    await syncSuccessfully(engine);
+    await syncSuccessfully(engine);
+
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+  });
+
+  it("deletes more than half the cache only when two syncs in a row agree", async () => {
+    const deletedCount = SMALL_CALENDAR_EVENT_COUNT / 2 + 1;
+    const { server, cache, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT);
+    removeEvents(server, deletedCount);
+
+    await syncSuccessfully(engine);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+
+    await syncSuccessfully(engine);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT - deletedCount);
+  });
+
+  it("waits again when the second sync disagrees with the first", async () => {
+    const deletedCount = SMALL_CALENDAR_EVENT_COUNT / 2 + 1;
+    const { server, cache, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT);
+    removeEvents(server, deletedCount);
+    await syncSuccessfully(engine);
+    removeEvents(server, 1, deletedCount + 1);
+
+    await syncSuccessfully(engine);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+
+    await syncSuccessfully(engine);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT - deletedCount - 1);
+  });
+
+  it("deletes exactly half the cache straight away", async () => {
+    const deletedCount = SMALL_CALENDAR_EVENT_COUNT / 2;
+    const { server, cache, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT);
+    removeEvents(server, deletedCount);
+
+    await syncSuccessfully(engine);
+
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT - deletedCount);
+  });
+
+  it("does not let a failed sync empty the cache", async () => {
+    const { server, cache, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT);
+    server.interceptor = () => jsonResponse({}, HTTP_STATUS_SERVER_ERROR);
+
+    const result = await engine.sync();
+
+    assert.equal(result.status, SyncStatus.FAILED);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+    const state = await cache.getState();
+    assert.equal(state.lastError.type, "HttpError");
+    assert.ok(state.lastSuccessfulSyncTime);
+  });
+});
+
+describe("time limits", () => {
+  it("abandons a request that stalls, and syncs normally afterwards", async (testContext) => {
+    useFakeClock(testContext);
+    const { server, cache, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+    server.stallOnce("FindItem");
+
+    const stalledSync = engine.sync();
+    await advanceClock(DEFAULT_REQUEST_TIME_LIMIT_MS);
+    const stalledResult = await stalledSync;
+
+    assert.equal(stalledResult.status, SyncStatus.FAILED);
+    assert.ok(stalledResult.error instanceof RequestTimeLimitError);
+
+    await syncSuccessfully(engine);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+  });
+
+  it("abandons a whole sync at its limit and keeps the partial results", async (testContext) => {
+    useFakeClock(testContext);
+    // The request limit is set above the sync limit, so the sync limit acts.
+    const { server, cache, engine } = createSyncSetup({
+      requestTimeLimitMs: DEFAULT_SYNC_TIME_LIMIT_MS * 2,
+    });
+    addEvents(server, OwaLimits.FIRST_SYNC_PAGE_SIZE * 2);
+    interceptFindItemNumber(
+      server,
+      2,
+      (request, signal) =>
+        new Promise((resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+    );
+
+    const stalledSync = engine.sync();
+    await advanceClock(DEFAULT_SYNC_TIME_LIMIT_MS);
+    const stalledResult = await stalledSync;
+
+    assert.equal(stalledResult.status, SyncStatus.TIMED_OUT);
+    assert.ok(stalledResult.error instanceof SyncTimeLimitError);
+    assert.equal(cache.sourceIds.length, OwaLimits.FIRST_SYNC_PAGE_SIZE);
+    assert.equal((await cache.getState()).lastError.type, "SyncTimeLimit");
+
+    server.interceptor = null;
+    await syncSuccessfully(engine);
+    assert.equal(cache.sourceIds.length, OwaLimits.FIRST_SYNC_PAGE_SIZE * 2);
+  });
+
+  it("skips a sync that falls due while one is still running", async (testContext) => {
+    useFakeClock(testContext);
+    const { server, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+    server.stallOnce("FindItem");
+
+    const runningSync = engine.sync();
+    await settle();
+    const overlappingResult = await engine.sync();
+    await advanceClock(DEFAULT_REQUEST_TIME_LIMIT_MS);
+    await runningSync;
+
+    assert.equal(overlappingResult.status, SyncStatus.SKIPPED);
+  });
+});
+
+describe("expired session", () => {
+  it("signs in again silently and retries the call once", async () => {
+    const { server, signInHost, cache, engine } = await createSyncedSetup(
+      SMALL_CALENDAR_EVENT_COUNT,
+    );
+    server.expireAllAccessTokens();
+    addEvents(server, 1, SMALL_CALENDAR_EVENT_COUNT + 1);
+
+    await syncSuccessfully(engine);
+
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT + 1);
+    assert.deepEqual(
+      signInHost.openedPages.map((page) => page.interactive),
+      [false, false],
+    );
+    assert.equal(signInHost.openedPages[1].url, "https://outlook.office.com/mail/");
+    const firstFindItemTokens = server
+      .requestsFor("FindItem")
+      .slice(0, 2)
+      .map((request) => request.accessToken);
+    assert.notEqual(firstFindItemTokens[0], firstFindItemTokens[1]);
+  });
+
+  it("treats a page returned instead of JSON as an expired session", async () => {
+    const { server, signInHost, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT);
+    server.respondOnce(
+      "FindItem",
+      () =>
+        new Response("<html><body>Sign in</body></html>", {
+          headers: { "Content-Type": "text/html" },
+        }),
+    );
+
+    await syncSuccessfully(engine);
+
+    assert.equal(signInHost.openedPages.length, 2);
+  });
+
+  it("retries only once", async () => {
+    const { server, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT);
+    server.interceptor = (request) =>
+      request.action === "FindItem" ? new Response("", { status: HTTP_STATUS_UNAUTHORIZED }) : null;
+
+    const result = await engine.sync();
+
+    assert.equal(result.status, SyncStatus.FAILED);
+    assert.ok(result.error instanceof SessionExpiredError);
+    assert.equal(server.requestsFor("FindItem").length, 2);
+  });
+
+  it("keeps the cache and waits five minutes between silent attempts when the user must act", async (testContext) => {
+    useFakeClock(testContext);
+    const { server, signInHost, cache, engine } = await createSyncedSetup(
+      SMALL_CALENDAR_EVENT_COUNT,
+    );
+    server.expireAllAccessTokens();
+    signInHost.hasValidSession = false;
+    signInHost.openedPages.length = 0;
+
+    const firstResult = await engine.sync();
+    const secondResult = await engine.sync();
+
+    assert.ok(firstResult.error instanceof SignInRequiredError);
+    assert.ok(secondResult.error instanceof SignInRequiredError);
+    assert.equal(signInHost.openedPages.length, 1);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+
+    await advanceClock(OwaLimits.SILENT_SIGN_IN_RETRY_INTERVAL_MS);
+    await engine.sync();
+
+    assert.equal(signInHost.openedPages.length, 2);
+  });
+
+  it("recovers once the user has signed in interactively", async () => {
+    const { server, signInHost, source, engine } = await createSyncedSetup(
+      SMALL_CALENDAR_EVENT_COUNT,
+    );
+    server.expireAllAccessTokens();
+    signInHost.hasValidSession = false;
+    await engine.sync();
+
+    await source.signIn({ interactive: true });
+
+    await syncSuccessfully(engine);
+  });
+
+  it("runs only one sign-in at a time", async () => {
+    const { signInHost, source } = createSyncSetup();
+
+    await Promise.all([
+      source.signIn({ interactive: false }),
+      source.signIn({ interactive: false }),
+    ]);
+
+    assert.equal(signInHost.openedPages.length, 1);
+  });
+
+  it("clears the session on sign-out", async () => {
+    const { signInHost, source } = createSyncSetup();
+    await source.signIn({ interactive: true });
+
+    await source.signOut();
+
+    assert.equal(signInHost.clearSessionCount, 1);
+    assert.equal(source.getAccount(), null);
+  });
+});
+
+describe("throttling", () => {
+  async function respondWithFixtureOnce(server, action, fixtureName, status) {
+    const fixture = await loadFixture(fixtureName);
+    server.respondOnce(action, () => jsonResponse(fixture, status));
+  }
+
+  it("backs off and retries when the server reports too many objects opened", async (testContext) => {
+    useFakeClock(testContext);
+    const { server, cache, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+    await respondWithFixtureOnce(server, "GetItem", "error-too-many-objects.json");
+
+    const sync = engine.sync();
+    await settle();
+    assert.equal(server.requestsFor("GetItem").length, 1);
+
+    await advanceClock(OwaLimits.THROTTLE_FIRST_BACK_OFF_MS);
+    const result = await sync;
+
+    assert.equal(result.status, SyncStatus.COMPLETED);
+    assert.equal(server.requestsFor("GetItem").length, 2);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+  });
+
+  it("doubles the wait after each throttled attempt", async (testContext) => {
+    useFakeClock(testContext);
+    const { server, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+    await respondWithFixtureOnce(server, "GetItem", "error-too-many-objects.json");
+    await respondWithFixtureOnce(server, "GetItem", "error-too-many-objects.json");
+
+    const sync = engine.sync();
+    await advanceClock(OwaLimits.THROTTLE_FIRST_BACK_OFF_MS);
+    assert.equal(server.requestsFor("GetItem").length, 2);
+
+    await advanceClock(OwaLimits.THROTTLE_FIRST_BACK_OFF_MS);
+    assert.equal(server.requestsFor("GetItem").length, 2);
+
+    await advanceClock(OwaLimits.THROTTLE_FIRST_BACK_OFF_MS);
+    assert.equal((await sync).status, SyncStatus.COMPLETED);
+    assert.equal(server.requestsFor("GetItem").length, 3);
+  });
+
+  it("lowers the parallel requests to the concurrency an OverBudgetException allows", async (testContext) => {
+    useFakeClock(testContext);
+    const allowedConcurrency = 3;
+    const { server, engine } = createSyncSetup();
+    addEvents(server, OwaLimits.FIRST_SYNC_PAGE_SIZE * 2);
+    await respondWithFixtureOnce(
+      server,
+      "FindItem",
+      "error-over-budget.json",
+      HTTP_STATUS_SERVER_ERROR,
+    );
+
+    const sync = engine.sync();
+    await advanceClock(OwaLimits.THROTTLE_FIRST_BACK_OFF_MS);
+    const result = await sync;
+
+    assert.equal(result.status, SyncStatus.COMPLETED);
+    assert.equal(server.highestParallelRequestCount, allowedConcurrency);
+  });
+
+  it("gives up after the retry limit and keeps the cache", async (testContext) => {
+    useFakeClock(testContext);
+    const { server, cache, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT);
+    const throttledResponse = await loadFixture("error-too-many-objects.json");
+    server.interceptor = (request) =>
+      request.action === "FindItem" ? jsonResponse(throttledResponse) : null;
+
+    const sync = engine.sync();
+    let backOffMs = OwaLimits.THROTTLE_FIRST_BACK_OFF_MS;
+    for (let retryCount = 0; retryCount < OwaLimits.THROTTLE_RETRY_COUNT; retryCount += 1) {
+      await advanceClock(backOffMs);
+      backOffMs *= OwaLimits.THROTTLE_BACK_OFF_MULTIPLIER;
+    }
+    const result = await sync;
+
+    assert.equal(result.status, SyncStatus.FAILED);
+    assert.ok(result.error instanceof ThrottledError);
+    assert.equal(server.requestsFor("FindItem").length, OwaLimits.THROTTLE_RETRY_COUNT + 1);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+  });
+});
