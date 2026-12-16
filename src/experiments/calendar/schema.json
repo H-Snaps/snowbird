@@ -1,0 +1,59 @@
+[
+  {
+    "namespace": "snowbirdCalendar",
+    "description": "Writes events into a read-only local Thunderbird calendar.",
+    "types": [
+      {
+        "id": "StoredItem",
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "sourceId": { "type": "string", "optional": true },
+          "lastModified": { "type": "string", "optional": true }
+        }
+      }
+    ],
+    "functions": [
+      {
+        "name": "ensureCalendar",
+        "type": "function",
+        "async": true,
+        "description": "Finds the local calendar with this id, or creates one when it is missing.",
+        "parameters": [
+          {
+            "name": "options",
+            "type": "object",
+            "properties": {
+              "calendarId": { "type": "string", "optional": true },
+              "name": { "type": "string" }
+            }
+          }
+        ]
+      },
+      {
+        "name": "listItems",
+        "type": "function",
+        "async": true,
+        "description": "Lists every item of the calendar, with the server ids stored on it.",
+        "parameters": [{ "name": "calendarId", "type": "string" }]
+      },
+      {
+        "name": "applyChanges",
+        "type": "function",
+        "async": true,
+        "description": "Adds or replaces items given as iCalendar text, and deletes items by id.",
+        "parameters": [
+          { "name": "calendarId", "type": "string" },
+          {
+            "name": "changes",
+            "type": "object",
+            "properties": {
+              "upsertICalendarTexts": { "type": "array", "items": { "type": "string" } },
+              "deleteItemIds": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        ]
+      }
+    ]
+  }
+]

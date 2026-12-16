@@ -1,0 +1,42 @@
+{
+  "manifest_version": 2,
+  "name": "Snowbird",
+  "description": "Read-only Microsoft 365 calendar for Thunderbird",
+  "version": "1.0.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "snowbird@calendar.local",
+      "strict_min_version": "161.0"
+    }
+  },
+  "background": {
+    "page": "src/thunderbird/background.html"
+  },
+  "options_ui": {
+    "page": "src/thunderbird/settings/settings.html",
+    "open_in_tab": true
+  },
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "cookies",
+    "contextualIdentities",
+    "tabs",
+    "storage",
+    "notifications",
+    "downloads",
+    "https://login.microsoftonline.com/*",
+    "https://outlook.office.com/*",
+    "https://outlook.cloud.microsoft/*"
+  ],
+  "experiment_apis": {
+    "snowbirdCalendar": {
+      "schema": "src/experiments/calendar/schema.json",
+      "parent": {
+        "scopes": ["addon_parent"],
+        "paths": [["snowbirdCalendar"]],
+        "script": "src/experiments/calendar/implementation.js"
+      }
+    }
+  }
+}

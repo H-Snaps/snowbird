@@ -63,11 +63,25 @@ Base: `https://raw.githubusercontent.com/mozilla-firefox/firefox/main/`
 - `toolkit/components/extensions/schemas/web_request.json`
 - `toolkit/components/extensions/parent/ext-contextualIdentities.js`
 
-### Package registry metadata
+### Bundled libraries (from the npm registry)
 
-- `https://registry.npmjs.org/windows-iana` (version and licence only)
-- `https://registry.npmjs.org/ical.js` (version and licence only)
-- `https://registry.npmjs.org/luxon` (version and licence only)
+Vendored unmodified into `src/vendor/`, each with its licence file.
+
+- `https://registry.npmjs.org/ical.js` 2.2.1, MPL-2.0. Its `LICENSE` file is
+  also the source of this project's `LICENSE` (the standard MPL-2.0 text).
+- `https://registry.npmjs.org/luxon` 3.7.2, MIT.
+- `https://registry.npmjs.org/windows-iana` 5.1.0, MIT. It carries the CLDR
+  `windowsZones` mapping.
+
+Development tools, not shipped: `eslint`, `@eslint/js`, `globals`, `prettier`
+and `yazl`, all from `https://registry.npmjs.org/`.
+
+### Not consulted
+
+Microsoft's EWS reference (`learn.microsoft.com`) and MDN were not reachable
+from the build environment. The EWS structures used are the ones the spec
+gives; anything beyond the spec is listed under "Decisions made without a
+source" below.
 
 ## Findings from the section 6.1 check
 
@@ -94,3 +108,48 @@ Base: `https://raw.githubusercontent.com/mozilla-firefox/firefox/main/`
   `extensions.experiments.allowed` (an id list), exists; if suppression is
   ever switched on by default, Snowbird's id would have to be added to the
   allowed list by the user.
+
+## Decisions made without a source
+
+Where the spec is silent, these choices were made from general knowledge of
+the public EWS and iCalendar (RFC 5545) formats. None came from another add-on.
+Each should be checked against a real recording.
+
+- **Request bodies beyond the spec.** GetItem sends `ItemIds` as
+  `ItemId:#Exchange` objects, and GetFolder sends `FolderShape` and
+  `FolderIds`; these mirror the FindItem structure the spec gives.
+- **`calendar:MyResponseType`** is requested as an additional property, as
+  spec 4.3 allows.
+- **Recurrence range.** `NumberedRecurrence`, `EndDateRecurrence` and
+  `NoEndRecurrence` are assumed as the `RecurrenceRange.__type` names.
+- **GetItem results.** A result with `ResponseCode` `ErrorItemNotFound` is
+  skipped quietly; any other failing result is skipped with a log line, so one
+  unreadable item can't block every sync.
+- **OverBudgetException** is detected by its name anywhere in the response
+  text, whatever the HTTP status.
+- **Sensitivity `Personal`** is treated as private.
+- **Day of month above 28** becomes "the last of days 28 to N" in the RRULE,
+  because Exchange falls back to the month's last day.
+- **All-day events** take their dates from `Start` and `End` read in the
+  event's own time zone.
+- **First-sync paging overlap.** Each first-sync page starts 20 items early.
+  The listing is sorted by modification time, so an item changed or deleted
+  during the sync shifts later items; the overlap keeps them from being
+  skipped.
+- **Large deletions "agree"** when two consecutive syncs propose exactly the
+  same set of events.
+- **`listChanges` and `listAllEventIds`** take an optional `{ signal }`, and
+  the interface gains `getAccount()` and `SignInHost.clearSession()`. These
+  extend the spec's interface; nothing was removed.
+- **Unchanged events are not stored again.** The engine skips an event whose
+  modification time equals the cached one, so the item at the high-water mark
+  isn't rewritten every minute.
+- **Offline.** When Thunderbird reports it is offline, the check is skipped
+  without a sign-in attempt or a notification.
+
+## Verification status
+
+- Layers 1 and 2, the iCalendar conversion and the background script's wiring
+  are covered by `node --test`. The wiring test uses fake WebExtension APIs.
+- No code has run inside Thunderbird. `docs/manual-tests.md` lists the checks
+  still to do.

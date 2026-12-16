@@ -1,0 +1,71 @@
+# Snowbird
+
+Read-only Microsoft 365 calendar for Thunderbird.
+
+Snowbird shows the main calendar of a Microsoft 365 work or school account in
+Thunderbird 161 or later. It never changes anything on the server, checks for
+changes every minute, and keeps showing its events when the network or the
+sign-in fails.
+
+The specification is `snowbird-spec.md`. The add-on is a clean-room
+implementation; `docs/clean-room.md` records the sources it was built from.
+
+## Status
+
+Layers 1 and 2 (the OWA connection and the sync engine) are covered by
+automated tests. The Thunderbird-facing code has not yet run in Thunderbird;
+`docs/manual-tests.md` is the checklist for that. The test fixtures are
+hand-built from the spec, not recordings of a real server.
+
+## Install
+
+```
+npm install && npm run package
+```
+
+Then in Thunderbird: Add-ons and Themes, gear menu, "Install Add-on From
+File", and choose `dist/snowbird-1.0.0.xpi`.
+
+## Develop
+
+| Command | What it does |
+|---|---|
+| `npm test` | Runs the Node tests. |
+| `npm run lint` | Runs ESLint and checks formatting. |
+| `npm run format` | Formats the code with Prettier. |
+| `npm run vendor` | Copies the bundled libraries from `node_modules` into `src/vendor`. |
+| `npm run package` | Builds the `.xpi` file in `dist`. |
+
+## Layout
+
+```
+src/
+  connection/            Layer 1: no Thunderbird APIs, runs in Node for tests
+    calendar-source.js   the CalendarSource interface and shared event format
+    owa/                 the OWA implementation
+  sync/                  Layer 2: protocol-independent sync engine, runs in Node
+  thunderbird/           Layer 3: background script, sign-in window, settings
+  experiments/           the only privileged code (Thunderbird internals)
+  vendor/                bundled libraries, unmodified
+tests/                   Node tests (node:test), with hand-built OWA fixtures
+docs/
+```
+
+## Bundled libraries
+
+| Library | Version | Licence | Used for |
+|---|---|---|---|
+| ical.js | 2.2.1 | MPL-2.0 | Writing iCalendar text |
+| luxon | 3.7.2 | MIT | Time zone offsets |
+| windows-iana | 5.1.0 | MIT | Windows to IANA time zone names (CLDR data) |
+
+## Privacy
+
+Snowbird contacts only `login.microsoftonline.com` and the configured Outlook
+host. It has no telemetry, error reporting, licence check or update check. The
+access token is kept in memory only, and logs go to the local console without
+tokens.
+
+## Licence
+
+Mozilla Public License 2.0. See `LICENSE`.

@@ -1,0 +1,115 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+/* States are told apart by their symbol and wording, never by colour. */
+
+:root {
+  color-scheme: light dark;
+  font: message-box;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+  background: Canvas;
+  color: CanvasText;
+}
+
+main {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.6rem;
+}
+
+.subtitle {
+  margin: 0 0 1.5rem;
+}
+
+section {
+  margin-top: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid GrayText;
+  border-radius: 6px;
+}
+
+h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.15rem;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: minmax(9rem, max-content) 1fr;
+  gap: 0.35rem 1rem;
+  margin: 0;
+}
+
+dt {
+  font-weight: 600;
+}
+
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.state-symbol {
+  display: inline-block;
+  min-width: 1.4em;
+  font-weight: 700;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+button {
+  padding: 0.4rem 0.9rem;
+  font: inherit;
+}
+
+label {
+  display: block;
+  margin-top: 0.9rem;
+  font-weight: 600;
+}
+
+label.checkbox {
+  font-weight: 400;
+}
+
+input[type="url"],
+input[type="number"] {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 28rem;
+  padding: 0.35rem 0.5rem;
+  font: inherit;
+}
+
+input[type="number"] {
+  max-width: 8rem;
+}
+
+.hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.9rem;
+}
+
+.message {
+  margin: 0;
+  padding: 0.6rem 0.9rem;
+  border: 2px solid CanvasText;
+  border-radius: 6px;
+  font-weight: 600;
+}

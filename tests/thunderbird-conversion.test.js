@@ -1,0 +1,233 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+// The parts of layer 3 that use no Thunderbird API.
+
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { convertOwaItem } from "../src/connection/owa/owa-event-converter.js";
+import { convertEventToICalendar } from "../src/thunderbird/ical-converter.js";
+import { withoutUidClashLosers } from "../src/thunderbird/uid-clashes.js";
+import { loadFixtureItems } from "./helpers/test-support.js";
+
+const USER_ADDRESS = "una.user@example.com";
+const CONVERSION_OPTIONS = { userAddress: USER_ADDRESS };
+const FOLDED_LINE_BREAK = /\r\n /g;
+
+/** @returns {Promise<Map<string, string[]>>} unfolded iCalendar lines per item id. */
+async function iCalendarLinesOfFixture(fileName) {
+  const owaItems = await loadFixtureItems(fileName);
+  return new Map(
+    owaItems.map((owaItem) => {
+      const event = convertOwaItem(owaItem, CONVERSION_OPTIONS);
+      const iCalendarText = convertEventToICalendar(event, CONVERSION_OPTIONS);
+      return [owaItem.ItemId.Id, iCalendarText.replace(FOLDED_LINE_BREAK, "").split("\r\n")];
+    }),
+  );
+}
+
+function recurrenceRuleOf(lines) {
+  return lines.find((line) => line.startsWith("RRULE:"));
+}
+
+describe("converting single events to iCalendar", () => {
+  it("writes times as local times with the event's time zone", async () => {
+    const lines = (await iCalendarLinesOfFixture("get-item-single-events.json")).get(
+      "item-new-york",
+    );
+
+    assert.ok(lines.includes("DTSTART;TZID=America/New_York:20260714T100000"));
+    assert.ok(lines.includes("DTEND;TZID=America/New_York:20260714T110000"));
+  });
+
+  it("writes an all-day event as dates", async () => {
+    const lines = (await iCalendarLinesOfFixture("get-item-single-events.json")).get(
+      "item-all-day",
+    );
+
+    assert.ok(lines.includes("DTSTART;VALUE=DATE:20261224"));
+    assert.ok(lines.includes("DTEND;VALUE=DATE:20261225"));
+    assert.ok(lines.includes("TRANSP:TRANSPARENT"));
+  });
+
+  it("writes attendees with their roles and answers", async () => {
+    const lines = (await iCalendarLinesOfFixture("get-item-single-events.json")).get(
+      "item-meeting",
+    );
+
+    assert.ok(lines.includes("ORGANIZER;CN=Olive Organiser:mailto:olive.organiser@example.com"));
+    assert.ok(
+      lines.includes(
+        "ATTENDEE;CN=Derek Decliner;ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED:mailto:derek.decliner@example.com",
+      ),
+    );
+    assert.ok(
+      lines.includes(
+        "ATTENDEE;CN=Opal Optional;ROLE=OPT-PARTICIPANT;PARTSTAT=NEEDS-ACTION:mailto:opal.optional@example.com",
+      ),
+    );
+  });
+
+  it("adds the user's own answer when the invitation does not list them", async () => {
+    const lines = (await iCalendarLinesOfFixture("get-item-single-events.json")).get(
+      "item-new-york",
+    );
+
+    assert.ok(
+      lines.includes("ATTENDEE;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED:mailto:una.user@example.com"),
+    );
+  });
+
+  it("adds no attendee for the user when they have not answered or are the organizer", async () => {
+    const linesByItemId = await iCalendarLinesOfFixture("get-item-single-events.json");
+
+    for (const itemId of ["item-all-day", "item-private"]) {
+      const attendeeLines = linesByItemId.get(itemId).filter((line) => line.startsWith("ATTENDEE"));
+      assert.deepEqual(attendeeLines, [], itemId);
+    }
+  });
+
+  it("marks cancelled, private and confidential events", async () => {
+    const linesByItemId = await iCalendarLinesOfFixture("get-item-single-events.json");
+
+    assert.ok(linesByItemId.get("item-cancelled").includes("STATUS:CANCELLED"));
+    assert.ok(linesByItemId.get("item-private").includes("CLASS:PRIVATE"));
+    assert.ok(linesByItemId.get("item-new-york").includes("CLASS:CONFIDENTIAL"));
+  });
+
+  it("keeps the description as text and as HTML", async () => {
+    const lines = (await iCalendarLinesOfFixture("get-item-single-events.json")).get(
+      "item-meeting",
+    );
+
+    assert.ok(lines.includes("DESCRIPTION:Agenda & notes"));
+    assert.ok(lines.some((line) => line.startsWith("X-ALT-DESC;FMTTYPE=text/html:<html>")));
+  });
+
+  it("records the server item id and modification time for the cache", async () => {
+    const lines = (await iCalendarLinesOfFixture("get-item-single-events.json")).get(
+      "item-meeting",
+    );
+
+    assert.ok(lines.includes("UID:uid-item-meeting"));
+    assert.ok(lines.includes("X-SNOWBIRD-SOURCE-ID:item-meeting"));
+    assert.ok(lines.includes("X-SNOWBIRD-LAST-MODIFIED:2026-11-02T09:15:00+00:00"));
+  });
+
+  it("never writes a reminder", async () => {
+    for (const fileName of ["get-item-single-events.json", "get-item-recurrence-patterns.json"]) {
+      for (const lines of (await iCalendarLinesOfFixture(fileName)).values()) {
+        assert.equal(lines.includes("BEGIN:VALARM"), false);
+      }
+    }
+  });
+});
+
+describe("converting recurrence to iCalendar", () => {
+  const EXPECTED_RULE_BY_ITEM_ID = {
+    "item-daily": "RRULE:FREQ=DAILY;COUNT=10;INTERVAL=2",
+    // The last day is in British Summer Time, so its end is 22:59:59 UTC.
+    "item-weekly": "RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270331T225959Z",
+    "item-absolute-monthly": "RRULE:FREQ=MONTHLY;BYMONTHDAY=15",
+    "item-relative-monthly": "RRULE:FREQ=MONTHLY;INTERVAL=3;BYDAY=-1TU",
+    "item-absolute-yearly": "RRULE:FREQ=YEARLY;BYMONTHDAY=12;BYMONTH=6",
+    "item-relative-yearly": "RRULE:FREQ=YEARLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=1;BYMONTH=5",
+  };
+
+  for (const [itemId, expectedRule] of Object.entries(EXPECTED_RULE_BY_ITEM_ID)) {
+    it(`writes the rule of ${itemId}`, async () => {
+      const lines = (await iCalendarLinesOfFixture("get-item-recurrence-patterns.json")).get(
+        itemId,
+      );
+
+      assert.equal(recurrenceRuleOf(lines), expectedRule);
+    });
+  }
+
+  it("writes a day past the 28th as the last of the days that exist", async () => {
+    const [owaItem] = await loadFixtureItems("get-item-recurrence-patterns.json");
+    const event = convertOwaItem(owaItem);
+    event.recurrence = {
+      ...event.recurrence,
+      frequency: "monthly",
+      interval: 1,
+      count: null,
+      dayOfMonth: 31,
+    };
+
+    const iCalendarText = convertEventToICalendar(event);
+
+    assert.match(iCalendarText, /RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1/);
+  });
+
+  it("writes cancelled occurrences as exclusions and changed ones as exceptions", async () => {
+    const [seriesItem] = await loadFixtureItems("get-item-series-with-exceptions.json");
+    const occurrenceItems = await loadFixtureItems("get-item-changed-occurrence.json");
+    const series = convertOwaItem(seriesItem, {
+      ...CONVERSION_OPTIONS,
+      occurrenceItemsById: new Map(occurrenceItems.map((owaItem) => [owaItem.ItemId.Id, owaItem])),
+    });
+
+    const lines = convertEventToICalendar(series, CONVERSION_OPTIONS).split("\r\n");
+
+    assert.ok(lines.includes("RRULE:FREQ=WEEKLY;BYDAY=TU"));
+    assert.ok(lines.includes("EXDATE;TZID=Europe/London:20261117T100000"));
+    assert.equal(lines.filter((line) => line === "BEGIN:VEVENT").length, 2);
+    assert.equal(lines.filter((line) => line === "UID:uid-item-series").length, 2);
+    assert.ok(lines.includes("RECURRENCE-ID;TZID=Europe/London:20261110T100000"));
+    assert.ok(lines.includes("DTSTART;TZID=Europe/London:20261111T150000"));
+    assert.ok(lines.includes("SUMMARY:Weekly catch-up (moved)"));
+  });
+});
+
+describe("items that share a UID", () => {
+  const stored = (id, sourceId, lastModified) => ({ id, sourceId, lastModified });
+
+  it("stores an event normally when its UID is not in use", () => {
+    const events = [stored("uid-1", "item-1", "2026-11-02T10:00:00Z")];
+
+    assert.deepEqual(withoutUidClashLosers(events, [], assert.fail), events);
+  });
+
+  it("lets an event replace its own earlier version", () => {
+    const events = [stored("uid-1", "item-1", "2026-11-02T10:00:00Z")];
+    const storedItems = [stored("uid-1", "item-1", "2026-11-01T10:00:00Z")];
+
+    assert.deepEqual(withoutUidClashLosers(events, storedItems, assert.fail), events);
+  });
+
+  it("keeps the stored item when it is newer than a clashing event, and logs it", () => {
+    const warnings = [];
+    const events = [stored("uid-1", "item-2", "2026-11-01T10:00:00Z")];
+    const storedItems = [stored("uid-1", "item-1", "2026-11-02T10:00:00Z")];
+
+    const eventsToStore = withoutUidClashLosers(events, storedItems, (message) =>
+      warnings.push(message),
+    );
+
+    assert.deepEqual(eventsToStore, []);
+    assert.equal(warnings.length, 1);
+  });
+
+  it("replaces the stored item when a clashing event is newer", () => {
+    const events = [stored("uid-1", "item-2", "2026-11-03T10:00:00Z")];
+    const storedItems = [stored("uid-1", "item-1", "2026-11-02T10:00:00Z")];
+
+    assert.deepEqual(
+      withoutUidClashLosers(events, storedItems, () => {}),
+      events,
+    );
+  });
+
+  it("keeps only the newest of two clashing events in one batch", () => {
+    const newerEvent = stored("uid-1", "item-2", "2026-11-03T10:00:00Z");
+    const events = [stored("uid-1", "item-1", "2026-11-02T10:00:00Z"), newerEvent];
+
+    assert.deepEqual(
+      withoutUidClashLosers(events, [], () => {}),
+      [newerEvent],
+    );
+  });
+});

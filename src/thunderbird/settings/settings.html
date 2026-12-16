@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Snowbird settings</title>
+    <link rel="stylesheet" href="settings.css" />
+    <script type="module" src="settings.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>Snowbird</h1>
+        <p class="subtitle">Read-only Microsoft 365 calendar for Thunderbird</p>
+      </header>
+
+      <p id="message" class="message" role="status" aria-live="polite" hidden></p>
+
+      <section aria-labelledby="account-heading">
+        <h2 id="account-heading">Account</h2>
+        <dl>
+          <dt>Sign-in state</dt>
+          <dd id="sign-in-state" class="state">
+            <span id="sign-in-state-symbol" class="state-symbol" aria-hidden="true"></span>
+            <span id="sign-in-state-text"></span>
+          </dd>
+          <dt>Signed-in address</dt>
+          <dd id="account-address"></dd>
+        </dl>
+        <div class="buttons">
+          <button id="sign-in" type="button">Sign in</button>
+          <button id="sign-out" type="button">Sign out</button>
+        </div>
+      </section>
+
+      <section aria-labelledby="sync-heading">
+        <h2 id="sync-heading">Sync</h2>
+        <dl>
+          <dt>Activity</dt>
+          <dd id="activity"></dd>
+          <dt>Last successful sync</dt>
+          <dd id="last-successful-sync"></dd>
+          <dt>Last error</dt>
+          <dd id="last-error" class="state">
+            <span id="last-error-symbol" class="state-symbol" aria-hidden="true"></span>
+            <span id="last-error-text"></span>
+          </dd>
+          <dt>Cached events</dt>
+          <dd id="cached-event-count"></dd>
+        </dl>
+        <div class="buttons">
+          <button id="sync-now" type="button">Sync now</button>
+          <button id="rebuild-calendar" type="button">Rebuild calendar</button>
+        </div>
+        <p class="hint">
+          "Rebuild calendar" empties the Thunderbird calendar and fetches everything again. Nothing
+          on the server changes.
+        </p>
+      </section>
+
+      <section aria-labelledby="options-heading">
+        <h2 id="options-heading">Options</h2>
+        <form id="settings-form">
+          <label for="base-url">Outlook address</label>
+          <input id="base-url" name="baseUrl" type="url" required spellcheck="false" />
+          <p class="hint">
+            Usually https://outlook.office.com/owa/. Some organisations use
+            https://outlook.cloud.microsoft/owa/.
+          </p>
+
+          <label for="check-interval">Check for changes every (minutes)</label>
+          <input id="check-interval" name="checkIntervalMinutes" type="number" step="1" required />
+
+          <label class="checkbox">
+            <input id="save-sanitised-responses" name="saveSanitisedResponses" type="checkbox" />
+            Developer: save sanitised server responses
+          </label>
+          <p class="hint">
+            Saves each response into the "snowbird-fixtures" folder of your downloads folder, with
+            names, addresses, subjects, bodies, locations and ids replaced by invented values. Check
+            the files before sharing them.
+          </p>
+
+          <div class="buttons">
+            <button type="submit">Save options</button>
+          </div>
+        </form>
+      </section>
+    </main>
+  </body>
+</html>
