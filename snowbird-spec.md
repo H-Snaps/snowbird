@@ -2,7 +2,7 @@
 
 Read-only Microsoft 365 calendar for Thunderbird.
 
-Version 1.3, 2026-12-16.
+Version 1.4, 2026-12-16.
 
 ## 0. Clean-room rules (read first)
 
@@ -195,16 +195,20 @@ meanings: FindItem, GetItem, CalendarItem, Recurrence and so on.
   - When a call fails as expired (4.4), sign in again with
     `interactive: false`. The Microsoft session cookies in the add-on's
     container usually let this finish without the user doing anything. Do it
-    without taking focus: an unfocused, minimal window is acceptable, and
-    finding something less intrusive is part of the task.
+    in a minimised popup window, which Thunderbird 161 supports. A brief
+    appearance in the macOS Dock is acceptable. A fully hidden browser may come
+    later.
   - If user action is needed, don't pop up repeatedly. Show the state in the
-    settings page and in one Thunderbird notification with a "Sign in" button.
+    settings page and in one Thunderbird notification. Clicking the
+    notification starts the sign-in, because notifications can't have
+    buttons.
     Keep showing cached events, and keep retrying silently every 5 minutes.
 - Only one sign-in may run at a time. Callers that need a token while one is
   running wait for it.
 - Permissions needed include `webRequest`, `webRequestBlocking`, `cookies`,
   `contextualIdentities` and `tabs`, plus host permissions for
-  `login.microsoftonline.com` and the Outlook host. Request nothing broader.
+  `login.microsoftonline.com`, `outlook.office.com` and
+  `outlook.cloud.microsoft`, all requested up front. Request nothing broader.
 
 ### 4.3 Calls used
 
@@ -245,6 +249,7 @@ Body: {
 
 **GetItem: fetch full details** for a batch of item ids.
 
+- Send up to 50 ids per request (section 9).
 - Use `"BaseShape": "Default"` plus these `AdditionalProperties` (FieldURI):
   - `item:` `Body`, `TextBody`, `Categories`, `Importance`,
     `DateTimeCreated`, `LastModifiedTime`, `Sensitivity`;
@@ -436,7 +441,21 @@ the user before switching to a custom provider.
 
 ## 9. Clarifications
 
-Answers to the build session's questions on version 1.2.
+Answers to the build session's questions on version 1.2. Sections 4.2 and 4.3
+have been updated to match.
+
+**Test fixtures.** Hand-build the fixtures from this spec and Microsoft's EWS
+reference, and mark them as hand-built. Add a developer setting that saves the
+OWA responses the add-on receives to a local folder, after sanitising them: it
+replaces names, email addresses, subjects, bodies, locations and ids with
+invented values. The user will record real responses with it later, check
+them, and share them. Until then, the `MyResponseType` question in 4.3 stays
+open, and the fallback described there must be implemented.
+
+**The user's own address.** Read it from the access token's claims, locally.
+Show it in the settings page so the user can check it. The user signs in
+through Outlook on the web (section 4.2) and never types the address into
+Snowbird.
 
 **Token scope on `outlook.cloud.microsoft`.** Accounts served from
 `outlook.cloud.microsoft` obtain their token with a scope naming
@@ -448,3 +467,8 @@ depend on the scope, so support both methods anyway.
 for example after an invitation to a single occurrence. Key the cache by
 `sourceId`. If two items have the same UID, log it, and keep the most recently
 modified one in the Thunderbird calendar.
+
+**GetItem batch size.** Use up to 50 item ids per request.
+
+**Sign-out** clears the token and every cookie in the add-on's own cookie
+container, so the next sign-in starts fresh.
