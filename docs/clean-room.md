@@ -6,26 +6,29 @@ downloaded or read.
 
 ## Specification version
 
-`snowbird-spec.md` version 1.2, dated 2026-12-16.
+`snowbird-spec.md` version 1.4, dated 2026-12-16. The section 6.1 check and the
+first round of questions were made against version 1.2.
 
 ## Questions and answers
 
-Asked 2026-12-16, before any code was written. Answers are filled in as they
-arrive.
+Asked 2026-12-16, before any code was written. Answers marked "spec 1.4" are
+in section 9 of the spec and its updated sections 4.2 and 4.3.
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | Recorded OWA fixtures: no tenant is reachable from the build environment. Will the user supply sanitised recordings, or should fixtures be hand-built from the spec and the EWS reference until a capture can be made? | open |
-| 2 | Which account address identifies the signed-in user (for `myResponse` and for naming the calendar)? The spec doesn't say where it comes from. | open |
-| 3 | `notifications.create` doesn't support buttons in Thunderbird 161. Is a clickable notification acceptable instead of a "Sign in" button? | open |
-| 4 | `windows.create` doesn't support `focused: false` in Thunderbird 161. Is a minimised popup window acceptable for silent renewal, or should a hidden browser be built in the experiment? | open |
-| 5 | Which Outlook hosts get host permissions: only the default, or `outlook.office.com` and `outlook.cloud.microsoft` both? | open |
-| 6 | For a tenant on `outlook.cloud.microsoft`, what does the token request's `scope` contain? | open |
-| 7 | Can two calendar items share one `UID`, and if so how should they be keyed? | open |
-| 8 | What GetItem batch size should be used? The spec gives none. | open |
-| 9 | Should `signOut()` also clear the Microsoft session cookies in the add-on's container? | open |
+| 1 | Recorded OWA fixtures: no tenant is reachable from the build environment. Will the user supply sanitised recordings, or should fixtures be hand-built from the spec and the EWS reference until a capture can be made? | Spec 1.4: hand-build fixtures and mark them as hand-built. Add a developer setting that saves sanitised OWA responses to a local folder. `MyResponseType` stays open, so the fallback in 4.3 is implemented. |
+| 2 | Which account address identifies the signed-in user (for `myResponse` and for naming the calendar)? The spec doesn't say where it comes from. | Spec 1.4: read it from the access token's claims, locally, and show it in the settings page. |
+| 3 | `notifications.create` doesn't support buttons in Thunderbird 161. Is a clickable notification acceptable instead of a "Sign in" button? | Spec 1.4: yes. Clicking the notification starts the sign-in. |
+| 4 | `windows.create` doesn't support `focused: false` in Thunderbird 161. Is a minimised popup window acceptable for silent renewal, or should a hidden browser be built in the experiment? | Spec 1.4: a minimised popup window. A hidden browser may come later. |
+| 5 | Which Outlook hosts get host permissions: only the default, or `outlook.office.com` and `outlook.cloud.microsoft` both? | Spec 1.4: `login.microsoftonline.com`, `outlook.office.com` and `outlook.cloud.microsoft`, all up front. |
+| 6 | For a tenant on `outlook.cloud.microsoft`, what does the token request's `scope` contain? | Spec 1.4: the same scope, `https://outlook.office.com/.default`. Support both capture methods anyway. |
+| 7 | Can two calendar items share one `UID`, and if so how should they be keyed? | Spec 1.4: unknown. Key the cache by `sourceId`; on a shared UID, log it and keep the most recently modified item in the Thunderbird calendar. |
+| 8 | What GetItem batch size should be used? The spec gives none. | Spec 1.4: up to 50 ids per request. |
+| 9 | Should `signOut()` also clear the Microsoft session cookies in the add-on's container? | Spec 1.4: yes, the token and every cookie in the add-on's container. |
 | 10 | May the engine's cache be backed by the Thunderbird calendar itself (items) plus `storage.local` (sync state), rather than a second copy of every event? | open |
 | 11 | Are `windows-iana`, `ical.js` and `luxon` acceptable as vendored libraries? | open |
+| 12 | How should the developer setting write sanitised responses to a local folder? A WebExtension can't write to a chosen folder without the `downloads` permission or privileged code, and 4.2 says to request nothing broader. | open |
+| 13 | Should work be committed and pushed to `claude/snowbird-implementation` as it progresses? | open |
 
 ## External sources
 
