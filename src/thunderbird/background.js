@@ -5,19 +5,25 @@
 // Wires the connection and the sync engine to Thunderbird: it schedules the
 // checks, reacts to sign-in problems and answers the settings page.
 
-import { SignInRequiredError } from "../connection/calendar-source.js";
-import { systemClock } from "../connection/clock.js";
+import { SignInRequiredError, isSameAddress } from "../connection/calendar-source.js";
+import { MILLISECONDS_PER_MINUTE, systemClock } from "../connection/clock.js";
 import { OwaCalendarSource } from "../connection/owa/owa-calendar-source.js";
 import { MAIN_CALENDAR_ID } from "../connection/owa/owa-requests.js";
 import { SyncEngine } from "../sync/sync-engine.js";
-import { createTimeLimitedFetch } from "../sync/time-limits.js";
+import {
+  TimeLimitError,
+  createTimeLimitedFetch,
+  rejectWhenAborted,
+  startTimeLimit,
+} from "../sync/time-limits.js";
 import { ThunderbirdCalendarCache, removeSyncState } from "./calendar-cache.js";
 import { FixtureRecorder } from "./fixture-recorder.js";
 import { Command, STATUS_CHANGED_EVENT, SignInState } from "./messages.js";
 import { loadSettings, saveSettings, validateUserSettings } from "./settings-store.js";
 import { ThunderbirdSignInHost } from "./sign-in-host.js";
 
-const MILLISECONDS_PER_MINUTE = 60 * 1000;
+// Longer than a whole sync, so it only ends work that has truly stalled.
+const OPERATION_TIME_LIMIT_MS = 10 * MILLISECONDS_PER_MINUTE;
 const LOG_PREFIX = "Snowbird:";
 const ADD_ON_NAME = "Snowbird";
 const FALLBACK_CALENDAR_NAME = "Microsoft 365";
@@ -28,6 +34,8 @@ const INSTALL_REASON = "install";
 const OFFLINE_ERROR_TYPE = "Offline";
 const OFFLINE_ERROR_MESSAGE = "Thunderbird is offline. Cached events stay visible.";
 const CONNECTION_ERROR_TYPE = "ConnectionError";
+const OPERATION_TIME_LIMIT_ERROR_TYPE = "OperationTimeLimit";
+const SIGNED_OUT_ERROR_MESSAGE = "Sign in first.";
 
 // Logs stay in the local console and never contain tokens.
 const log = {
@@ -155,10 +163,23 @@ class SnowbirdController {
     }
   }
 
+  /** Runs calendar work after any already waiting, within a time limit. */
   #runExclusively(operation) {
     this.#waitingOperationCount += 1;
     this.#publishStatus();
-    const result = this.#lastOperation.then(operation).finally(() => {
+    const runWithinTimeLimit = async () => {
+      const timeLimit = startTimeLimit(
+        systemClock,
+        OPERATION_TIME_LIMIT_MS,
+        new TimeLimitError(OPERATION_TIME_LIMIT_ERROR_TYPE, "The calendar work took too long"),
+      );
+      try {
+        return await rejectWhenAborted(operation(), timeLimit.signal);
+      } finally {
+        timeLimit.stop();
+      }
+    };
+    const result = this.#lastOperation.then(runWithinTimeLimit).finally(() => {
       this.#waitingOperationCount -= 1;
       this.#publishStatus();
     });
@@ -208,17 +229,29 @@ class SnowbirdController {
       await this.#source.listCalendars();
       this.#hasCheckedConnection = true;
     }
-    const previousCalendarId = this.#settings.calendarId;
+    const accountAddress = this.#source.getAccount()?.address ?? null;
+    const storedAccountAddress = this.#settings.accountAddress;
+    const hasAccountChanged =
+      accountAddress !== null &&
+      storedAccountAddress !== null &&
+      !isSameAddress(accountAddress, storedAccountAddress);
+    // Another account gets a calendar of its own and a full sync, so its
+    // events never mix with the earlier account's. The earlier calendar is
+    // left for the user to delete.
+    const calendarIdToReuse = hasAccountChanged ? null : this.#settings.calendarId;
     const { calendarId } = await browser.snowbirdCalendar.ensureCalendar({
-      calendarId: previousCalendarId ?? undefined,
-      name: this.#source.getAccount()?.address ?? FALLBACK_CALENDAR_NAME,
+      calendarId: calendarIdToReuse ?? undefined,
+      name: accountAddress ?? FALLBACK_CALENDAR_NAME,
     });
-    if (calendarId !== previousCalendarId) {
-      if (previousCalendarId !== null) {
-        await removeSyncState(previousCalendarId);
+    if (calendarId !== this.#settings.calendarId) {
+      if (this.#settings.calendarId !== null) {
+        await removeSyncState(this.#settings.calendarId);
       }
       await this.#updateSettings({ calendarId });
       this.#engine = null;
+    }
+    if (accountAddress !== null && accountAddress !== storedAccountAddress) {
+      await this.#updateSettings({ accountAddress });
     }
     if (this.#engine === null) {
       this.#cache = new ThunderbirdCalendarCache({
@@ -236,7 +269,15 @@ class SnowbirdController {
     }
   }
 
+  /** Nothing is removed until the server has answered a signed-in call. */
   async #rebuildCalendar() {
+    if (this.#settings.isSignedOut) {
+      throw new Error(SIGNED_OUT_ERROR_MESSAGE);
+    }
+    if (!navigator.onLine) {
+      throw new Error(OFFLINE_ERROR_MESSAGE);
+    }
+    await this.#source.listCalendars();
     await this.#prepareEngine();
     await this.#cache.clear();
     await this.#sync();

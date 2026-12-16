@@ -11,6 +11,7 @@ import { DateTime } from "../vendor/luxon.js";
 import {
   AttendeeRole,
   EventStatus,
+  isSameAddress,
   Privacy,
   Response,
   ShowAs,
@@ -20,15 +21,19 @@ const PRODUCT_ID = "-//Snowbird//Read-only Microsoft 365 calendar//EN";
 const ICALENDAR_VERSION = "2.0";
 const UTC_TIME_ZONE = "UTC";
 const MAILTO_PREFIX = "mailto:";
-const HTML_FORMAT_TYPE = "text/html";
+// Thunderbird reads an HTML description from this form of the ALTREP parameter.
+const HTML_ALTERNATIVE_PREFIX = "data:text/html,";
 
 /** Custom properties the cache reads back from each Thunderbird item. */
 export const SOURCE_ID_PROPERTY = "X-SNOWBIRD-SOURCE-ID";
 export const LAST_MODIFIED_PROPERTY = "X-SNOWBIRD-LAST-MODIFIED";
 
-// No month is shorter than this. A later day of the month is written as "the
-// last of days 28 to N", because Exchange falls back to the month's last day.
+// Exchange moves a day the month doesn't have to the month's last day. Day 31
+// is therefore "the last day", and days 29 and 30 are "the last of days 28
+// to N". Thunderbird 161's iCalendar library expands both forms correctly.
 const SHORTEST_MONTH_LENGTH = 28;
+const LONGEST_MONTH_LENGTH = 31;
+const LAST_DAY_OF_MONTH = -1;
 const LAST_POSITION = -1;
 
 const PARTICIPATION_STATUS_BY_RESPONSE = {
@@ -110,6 +115,25 @@ function addText(component, propertyName, text) {
   }
 }
 
+/**
+ * The HTML form travels percent-encoded in a parameter, so nothing in an
+ * event's body can break out into the surrounding iCalendar text.
+ */
+function addDescription(component, event) {
+  if (!event.descriptionText && !event.descriptionHtml) {
+    return;
+  }
+  const description = new ICAL.Property("description");
+  description.setValue(event.descriptionText);
+  if (event.descriptionHtml) {
+    description.setParameter(
+      "altrep",
+      `${HTML_ALTERNATIVE_PREFIX}${encodeURIComponent(event.descriptionHtml)}`,
+    );
+  }
+  component.addProperty(description);
+}
+
 function addStartAndEnd(component, event) {
   const start = zonedDateTime(event.start, event.timeZone);
   let end = zonedDateTime(event.end ?? event.start, event.timeZone);
@@ -134,14 +158,6 @@ function addParticipant(component, propertyName, participant, parameters = {}) {
     property.setParameter(parameterName, parameterValue),
   );
   component.addProperty(property);
-}
-
-function isSameAddress(firstAddress, secondAddress) {
-  return (
-    Boolean(firstAddress) &&
-    Boolean(secondAddress) &&
-    firstAddress.toLowerCase() === secondAddress.toLowerCase()
-  );
 }
 
 /**
@@ -182,6 +198,9 @@ function attendeesWithOwnResponse(event, userAddress) {
 function dayOfMonthParts(dayOfMonth) {
   if (dayOfMonth <= SHORTEST_MONTH_LENGTH) {
     return { bymonthday: [dayOfMonth] };
+  }
+  if (dayOfMonth >= LONGEST_MONTH_LENGTH) {
+    return { bymonthday: [LAST_DAY_OF_MONTH] };
   }
   const candidateDays = [];
   for (let day = SHORTEST_MONTH_LENGTH; day <= dayOfMonth; day += 1) {
@@ -233,13 +252,7 @@ function addCommonProperties(component, event, uid, userAddress) {
   component.addPropertyWithValue("uid", uid);
   addText(component, "summary", event.title);
   addText(component, "location", event.location);
-  addText(component, "description", event.descriptionText);
-  if (event.descriptionHtml) {
-    const htmlDescription = new ICAL.Property("x-alt-desc");
-    htmlDescription.setParameter("fmttype", HTML_FORMAT_TYPE);
-    htmlDescription.setValue(event.descriptionHtml);
-    component.addProperty(htmlDescription);
-  }
+  addDescription(component, event);
   addStartAndEnd(component, event);
   component.addPropertyWithValue("status", STATUS_BY_EVENT_STATUS[event.status]);
   component.addPropertyWithValue("transp", TRANSPARENCY_BY_SHOW_AS[event.showAs]);

@@ -11,7 +11,7 @@ import {
   SignInRequiredError,
   ThrottledError,
 } from "../calendar-source.js";
-import { sleep } from "../clock.js";
+import { MILLISECONDS_PER_MINUTE, MILLISECONDS_PER_SECOND, sleep } from "../clock.js";
 import { ConcurrencyLimiter } from "../concurrency-limiter.js";
 import { accountFromAccessToken, extractCandidateToken, tokenUrlPatterns } from "./access-token.js";
 import {
@@ -19,6 +19,7 @@ import {
   normaliseBaseUrl,
   responseMessagesOf,
   signInPageUrl,
+  ERROR_TYPE_INVALID_RESPONSE,
   singleResultOf,
   throwIfErrorMessage,
 } from "./owa-client.js";
@@ -31,9 +32,6 @@ import {
   buildGetFolderBody,
   buildGetItemBody,
 } from "./owa-requests.js";
-
-const MILLISECONDS_PER_SECOND = 1000;
-const MILLISECONDS_PER_MINUTE = 60 * MILLISECONDS_PER_SECOND;
 
 export const OwaLimits = Object.freeze({
   INITIAL_CONCURRENCY: 5,
@@ -215,7 +213,8 @@ export class OwaCalendarSource {
         signal,
       );
       page.items.forEach((item) => eventIds.add(item.id));
-      totalReported = page.totalReported;
+      // A later page may not shrink the total a deletion check is held to.
+      totalReported = Math.max(totalReported, page.totalReported);
       offset = page.nextOffset;
       hasMorePages = !page.isLastPage;
     }
@@ -295,12 +294,16 @@ export class OwaCalendarSource {
       signal,
       singleResultOf,
     );
-    const rootFolder = result.RootFolder ?? {};
+    const rootFolder = result.RootFolder;
+    // A listing without a total must never pass for a complete, empty one.
+    if (!Number.isInteger(rootFolder?.TotalItemsInView)) {
+      throw new CalendarSourceError(ERROR_TYPE_INVALID_RESPONSE, "The listing has no total");
+    }
     const items = (rootFolder.Items ?? []).map((owaItem) => ({
       id: owaItem.ItemId.Id,
       lastModified: owaItem.LastModifiedTime,
     }));
-    const totalReported = rootFolder.TotalItemsInView ?? items.length;
+    const totalReported = rootFolder.TotalItemsInView;
     const nextOffset = rootFolder.IndexedPagingOffset ?? findOptions.offset + items.length;
     return {
       items,
@@ -322,7 +325,14 @@ export class OwaCalendarSource {
       occurrenceItemsById: new Map(occurrenceItems.map((owaItem) => [owaItem.ItemId.Id, owaItem])),
       warn: (message) => this.#log.warn(message),
     };
-    return owaItems.map((owaItem) => convertOwaItem(owaItem, conversionOptions));
+    return owaItems
+      .map((owaItem) => convertOwaItem(owaItem, conversionOptions))
+      .filter((event) => {
+        if (event.start === null) {
+          this.#log.warn("Skipping an event that has no usable start");
+        }
+        return event.start !== null;
+      });
   }
 
   async #getItems(itemIds, signal) {
@@ -337,18 +347,18 @@ export class OwaCalendarSource {
     return itemsPerBatch.flat();
   }
 
-  /** One unreadable item is skipped, so it can't block every later sync. */
+  /**
+   * An item deleted since it was listed is left out. Any other failure fails
+   * the page, so the item is asked for again rather than silently lost.
+   */
   #itemsOfGetItemResult(result) {
     try {
       throwIfErrorMessage(result);
     } catch (error) {
-      if (error instanceof ThrottledError) {
-        throw error;
+      if (error.type === ERROR_TYPE_ITEM_NOT_FOUND) {
+        return [];
       }
-      if (error.type !== ERROR_TYPE_ITEM_NOT_FOUND) {
-        this.#log.warn(`Skipping an item the server could not return: ${error.type}`);
-      }
-      return [];
+      throw error;
     }
     return result.Items ?? [];
   }
@@ -416,16 +426,27 @@ export class OwaCalendarSource {
   }
 
   async #performSignIn(interactive) {
-    const rejectedTokens = new Set();
+    if (!interactive) {
+      // Without a network the page could never load, and the failure would
+      // wrongly look like a sign-in the user has to complete.
+      await this.#client.assertReachable();
+    }
+    const tokenChecks = new Map();
+    let isSignInOpen = true;
     const watch = {
-      ...tokenUrlPatterns(this.#baseUrl),
+      ...tokenUrlPatterns(),
       onNetworkEvent: async (networkEvent) => {
         const candidateToken = extractCandidateToken(networkEvent);
-        if (!candidateToken || rejectedTokens.has(candidateToken)) {
+        if (!candidateToken) {
           return false;
         }
-        if (!(await this.#isTokenAccepted(candidateToken))) {
-          rejectedTokens.add(candidateToken);
+        // The page sends the same token many times; it is checked only once.
+        if (!tokenChecks.has(candidateToken)) {
+          tokenChecks.set(candidateToken, this.#checkToken(candidateToken, tokenChecks));
+        }
+        const isAccepted = await tokenChecks.get(candidateToken);
+        // A check that outlives the sign-in must not bring a token back.
+        if (!isAccepted || !isSignInOpen) {
           return false;
         }
         this.#accessToken = candidateToken;
@@ -447,24 +468,31 @@ export class OwaCalendarSource {
         this.#lastSilentSignInFailureTime = this.#clock.now();
       }
       throw new SignInRequiredError("Sign-in did not complete", { cause: error });
+    } finally {
+      isSignInOpen = false;
     }
   }
 
-  /** Checks a token with one cheap call before trusting it. */
-  async #isTokenAccepted(candidateToken) {
+  /**
+   * Checks a token with one cheap call before trusting it. A token the server
+   * rejects stays rejected; after any other failure it may be checked again.
+   *
+   * @returns {Promise<boolean>} whether the server accepted the token.
+   */
+  async #checkToken(candidateToken, tokenChecks) {
     try {
       const body = await this.#client.call(
         OwaAction.GET_FOLDER,
         buildGetFolderBody(MAIN_CALENDAR_ID),
-        {
-          accessToken: candidateToken,
-        },
+        { accessToken: candidateToken },
       );
       singleResultOf(body);
       return true;
     } catch (error) {
-      const errorType = error instanceof CalendarSourceError ? error.type : error.name;
-      this.#log.info(`A candidate token was not accepted: ${errorType}`);
+      if (!(error instanceof SessionExpiredError)) {
+        tokenChecks.delete(candidateToken);
+      }
+      this.#log.info(`A candidate token was not accepted: ${error.type ?? error.name}`);
       return false;
     }
   }

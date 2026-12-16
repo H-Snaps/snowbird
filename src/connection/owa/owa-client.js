@@ -13,9 +13,11 @@ export const DEFAULT_BASE_URL = "https://outlook.office.com/owa/";
 const SERVICE_PATH = "service.svc";
 const OWA_PATH = "/owa/";
 const SIGN_IN_PAGE_PATH = "/mail/";
+const CANONICAL_HOST = "outlook.office.com";
 // This host only redirects to the canonical one.
 const REDIRECTING_HOST = "outlook.office365.com";
-const CANONICAL_HOST = "outlook.office.com";
+/** The only hosts the add-on has permission to contact. */
+export const SUPPORTED_HOSTS = Object.freeze([CANONICAL_HOST, "outlook.cloud.microsoft"]);
 
 const HTTP_STATUS_UNAUTHORIZED = 401;
 const HTTP_STATUS_LOGIN_TIMEOUT = 440;
@@ -26,20 +28,37 @@ const OVER_BUDGET_EXCEPTION_NAME = "OverBudgetException";
 // Matches the allowance in text like: 'MaxConcurrency' ... '3' ... 'Owa'.
 const ALLOWED_CONCURRENCY_PATTERN = /'MaxConcurrency'[^]*?'(\d+)'[^]*?'Owa'/;
 
-const ERROR_TYPE_INVALID_RESPONSE = "InvalidResponse";
+export const ERROR_TYPE_INVALID_RESPONSE = "InvalidResponse";
+export const ERROR_TYPE_CONNECTION = "ConnectionError";
 const ERROR_TYPE_HTTP = "HttpError";
 const ERROR_TYPE_UNKNOWN = "UnknownError";
+const ERROR_TYPE_UNSUPPORTED_HOST = "UnsupportedHost";
+
+/**
+ * @param {string} host
+ * @returns {string} the base URL of the Outlook service on that host.
+ */
+export function baseUrlOfHost(host) {
+  return `https://${host}${OWA_PATH}`;
+}
 
 /**
  * Turns the base URL setting into its canonical form, ending in "/owa/".
  *
  * @param {string} [baseUrlSetting]
  * @returns {string}
+ * @throws {CalendarSourceError} when the host is not an Outlook host.
  */
 export function normaliseBaseUrl(baseUrlSetting) {
   const url = new URL(baseUrlSetting?.trim() || DEFAULT_BASE_URL);
   const host = url.host === REDIRECTING_HOST ? CANONICAL_HOST : url.host;
-  return `https://${host}${OWA_PATH}`;
+  if (!SUPPORTED_HOSTS.includes(host)) {
+    throw new CalendarSourceError(
+      ERROR_TYPE_UNSUPPORTED_HOST,
+      `The Outlook address must be on ${SUPPORTED_HOSTS.join(" or ")}.`,
+    );
+  }
+  return baseUrlOfHost(host);
 }
 
 /**
@@ -147,14 +166,19 @@ export class OwaClient {
     }
 
     const responseText = await response.text();
-    if (responseText.includes(OVER_BUDGET_EXCEPTION_NAME)) {
-      throw new ThrottledError(
-        `${action} was throttled: ${OVER_BUDGET_EXCEPTION_NAME}`,
-        readAllowedConcurrency(responseText),
-      );
+    // A failed or unreadable response may name the exception anywhere in it.
+    if (!response.ok && responseText.includes(OVER_BUDGET_EXCEPTION_NAME)) {
+      throw this.#overBudgetError(action, responseText);
     }
-
     const parsedResponse = this.#parseJson(action, response, responseText);
+    // In a readable one, only the body's own fields count: an event's text
+    // could mention the exception by name.
+    const bodyOwnText = Object.values(parsedResponse.Body ?? {})
+      .filter((fieldValue) => typeof fieldValue === "string")
+      .join("\n");
+    if (bodyOwnText.includes(OVER_BUDGET_EXCEPTION_NAME)) {
+      throw this.#overBudgetError(action, bodyOwnText);
+    }
     this.#onResponse?.(action, parsedResponse);
     if (!response.ok) {
       throwIfErrorMessage(parsedResponse.Body);
@@ -164,6 +188,29 @@ export class OwaClient {
       );
     }
     return parsedResponse.Body;
+  }
+
+  /**
+   * Checks the Outlook host answers at all, without needing a token.
+   *
+   * @param {AbortSignal} [signal]
+   * @throws {CalendarSourceError} of type ConnectionError when it does not.
+   */
+  async assertReachable(signal) {
+    try {
+      await this.#fetch(this.#baseUrl, { method: "HEAD", credentials: "omit", signal });
+    } catch (error) {
+      throw new CalendarSourceError(ERROR_TYPE_CONNECTION, "The Outlook server can't be reached", {
+        cause: error,
+      });
+    }
+  }
+
+  #overBudgetError(action, text) {
+    return new ThrottledError(
+      `${action} was throttled: ${OVER_BUDGET_EXCEPTION_NAME}`,
+      readAllowedConcurrency(text),
+    );
   }
 
   #parseJson(action, response, responseText) {

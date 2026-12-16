@@ -41,6 +41,12 @@ describe("base URL", () => {
     );
   });
 
+  it("refuses a host that is not an Outlook host", () => {
+    assert.throws(() => normaliseBaseUrl("https://outlook.example.com/owa/"), {
+      type: "UnsupportedHost",
+    });
+  });
+
   it("signs in through the mail page of the same host", () => {
     assert.equal(
       signInPageUrl("https://outlook.cloud.microsoft/owa/"),
@@ -119,10 +125,11 @@ describe("access token", () => {
     assert.equal(token, null);
   });
 
-  it("watches the service of the configured host and Microsoft's token endpoint", () => {
-    const patterns = tokenUrlPatterns("https://outlook.cloud.microsoft/owa/");
+  it("watches the service on both Outlook hosts and Microsoft's token endpoint", () => {
+    const patterns = tokenUrlPatterns();
 
     assert.deepEqual(patterns.requestHeaderUrlPatterns, [
+      "https://outlook.office.com/owa/service.svc*",
       "https://outlook.cloud.microsoft/owa/service.svc*",
     ]);
     assert.ok(

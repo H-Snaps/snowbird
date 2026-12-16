@@ -120,35 +120,40 @@ export class SyncEngine {
       this.#syncTimeLimitMs,
       new SyncTimeLimitError(this.#syncTimeLimitMs),
     );
-    let state = newEngineState();
+    const progress = { state: newEngineState() };
+    // An abandoned sync stops at its next checkpoint. Until it has, no other
+    // sync may start, or the two would write to the cache together.
+    const work = this.#runSync(progress, timeLimit.signal).finally(() => {
+      this.#isSyncRunning = false;
+    });
     try {
-      state = (await rejectWhenAborted(this.#cache.getState(), timeLimit.signal)) ?? state;
-      await rejectWhenAborted(this.#runSync(state, timeLimit.signal), timeLimit.signal);
+      await rejectWhenAborted(work, timeLimit.signal);
       return { status: SyncStatus.COMPLETED };
     } catch (error) {
       const hasTimedOut = error instanceof SyncTimeLimitError;
       this.#log.warn(`Sync ${hasTimedOut ? "abandoned" : "failed"}: ${error.message}`);
-      await this.#recordError(state, error);
+      await this.#recordError(progress.state, error);
       return { status: hasTimedOut ? SyncStatus.TIMED_OUT : SyncStatus.FAILED, error };
     } finally {
       timeLimit.stop();
-      this.#isSyncRunning = false;
     }
   }
 
-  async #runSync(state, signal) {
+  /** Every cache write is preceded by a check that the sync is still wanted. */
+  async #runSync(progress, signal) {
+    progress.state = (await this.#cache.getState()) ?? progress.state;
+    const { state } = progress;
     const wasFirstSyncComplete = state.isFirstSyncComplete;
     await this.#collectChanges(state, signal);
-    signal.throwIfAborted();
 
     state.isFirstSyncComplete = true;
     // A first sync starts from an empty cache, so it has nothing to delete.
     if (wasFirstSyncComplete && !this.#source.capabilities.reportsDeletions) {
       await this.#detectDeletions(state, signal);
-      signal.throwIfAborted();
     }
     state.lastSuccessfulSyncTime = new Date(this.#clock.now()).toISOString();
     state.lastError = null;
+    signal.throwIfAborted();
     await this.#cache.setState(state);
   }
 
@@ -159,16 +164,17 @@ export class SyncEngine {
       const changes = await this.#source.listChanges(this.#calendarId, state.sourceSyncState, {
         signal,
       });
-      signal.throwIfAborted();
-
       const eventsToStore = await this.#withoutUnchangedEvents(changes.changedEvents);
       if (eventsToStore.length > 0) {
+        signal.throwIfAborted();
         await this.#cache.put(eventsToStore);
       }
       if (changes.deletedEventIds?.length > 0) {
+        signal.throwIfAborted();
         await this.#cache.remove(changes.deletedEventIds);
       }
       state.sourceSyncState = changes.nextSyncState;
+      signal.throwIfAborted();
       await this.#cache.setState(state);
       isComplete = changes.isComplete;
     }
@@ -195,7 +201,6 @@ export class SyncEngine {
   /** A cached event missing from the source's full listing has been deleted. */
   async #detectDeletions(state, signal) {
     const listing = await this.#source.listAllEventIds(this.#calendarId, { signal });
-    signal.throwIfAborted();
 
     const listedSourceIds = new Set(listing.eventIds);
     const cachedSummaries = await this.#cache.getAll();
@@ -215,6 +220,7 @@ export class SyncEngine {
       return;
     }
     if (deletedSourceIds.length > 0) {
+      signal.throwIfAborted();
       await this.#cache.remove(deletedSourceIds);
     }
   }

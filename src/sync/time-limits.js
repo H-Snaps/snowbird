@@ -4,7 +4,7 @@
 
 // Time limits, so one stalled request can never stop later syncs.
 
-const MILLISECONDS_PER_MINUTE = 60 * 1000;
+import { MILLISECONDS_PER_MINUTE } from "../connection/clock.js";
 
 export const DEFAULT_REQUEST_TIME_LIMIT_MS = 2 * MILLISECONDS_PER_MINUTE;
 export const DEFAULT_SYNC_TIME_LIMIT_MS = 5 * MILLISECONDS_PER_MINUTE;

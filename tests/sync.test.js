@@ -169,6 +169,91 @@ describe("first sync", () => {
   });
 });
 
+describe("unreliable responses", () => {
+  const getItemResult = (fields) => ({ Body: { ResponseMessages: { Items: [fields] } } });
+
+  it("fails the sync on a per-item error and fetches the item next time", async () => {
+    const { server, cache, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+    server.respondOnce("GetItem", () =>
+      jsonResponse(
+        getItemResult({
+          ResponseClass: "Error",
+          ResponseCode: "ErrorServerBusy",
+          MessageText: "The server is busy.",
+        }),
+      ),
+    );
+
+    const failedResult = await engine.sync();
+
+    assert.equal(failedResult.status, SyncStatus.FAILED);
+    assert.equal(failedResult.error.type, "ErrorServerBusy");
+    assert.equal(cache.sourceIds.length, 0);
+
+    await syncSuccessfully(engine);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+  });
+
+  it("leaves out an item deleted between the listing and the fetch", async () => {
+    const { server, cache, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+    interceptFindItemNumber(server, 1, () => {
+      server.interceptor = null;
+      setImmediate(() => server.removeItem("item-4"));
+      return null;
+    });
+
+    await syncSuccessfully(engine);
+
+    assert.equal(cache.sourceIds.includes("item-4"), false);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT - 1);
+  });
+
+  it("skips an event that has no start", async () => {
+    const log = createRecordingLog();
+    const { server, cache, engine } = createSyncSetup({ log });
+    addEvents(server, 2);
+    server.putItem({
+      ItemId: { Id: "item-without-start" },
+      LastModifiedTime: minutesAfterStart(3),
+    });
+
+    await syncSuccessfully(engine);
+
+    assert.deepEqual(cache.sourceIds, ["item-1", "item-2"]);
+    assert.ok(log.messages.some((message) => message.includes("no usable start")));
+  });
+
+  it("does not take a listing without a total for an empty calendar", async () => {
+    const { server, cache, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT);
+    // The second FindItem of an incremental sync is the full id listing.
+    interceptFindItemNumber(server, 2, () =>
+      jsonResponse(getItemResult({ ResponseClass: "Success" })),
+    );
+
+    const firstResult = await engine.sync();
+    interceptFindItemNumber(server, 2, () =>
+      jsonResponse(getItemResult({ ResponseClass: "Success" })),
+    );
+    const secondResult = await engine.sync();
+
+    assert.equal(firstResult.error.type, "InvalidResponse");
+    assert.equal(secondResult.error.type, "InvalidResponse");
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+  });
+
+  it("does not mistake an event that mentions OverBudgetException for throttling", async () => {
+    const { server, cache, engine } = createSyncSetup();
+    server.putSimpleEvent("item-1", minutesAfterStart(1), "Post-mortem: OverBudgetException");
+
+    await syncSuccessfully(engine);
+
+    assert.equal(cache.eventsBySourceId.get("item-1").title, "Post-mortem: OverBudgetException");
+    assert.equal(server.requestsFor("GetItem").length, 1);
+  });
+});
+
 describe("incremental sync", () => {
   const SYNCED_EVENT_COUNT = 60;
 
@@ -388,6 +473,37 @@ describe("time limits", () => {
     assert.equal(cache.sourceIds.length, OwaLimits.FIRST_SYNC_PAGE_SIZE * 2);
   });
 
+  it("stops an abandoned sync before it writes, and lets no other sync run beside it", async (testContext) => {
+    useFakeClock(testContext);
+    const { server, cache, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+    let releaseSlowWrite;
+    const originalPut = cache.put.bind(cache);
+    cache.put = async (events) => {
+      cache.put = originalPut;
+      await new Promise((resolve) => {
+        releaseSlowWrite = resolve;
+      });
+      await originalPut(events);
+    };
+
+    const slowSync = engine.sync();
+    await advanceClock(DEFAULT_SYNC_TIME_LIMIT_MS);
+    const slowResult = await slowSync;
+    const overlappingResult = await engine.sync();
+
+    assert.equal(slowResult.status, SyncStatus.TIMED_OUT);
+    assert.equal(overlappingResult.status, SyncStatus.SKIPPED);
+
+    releaseSlowWrite();
+    await settle();
+
+    // The abandoned sync stored its page but did not move the saved state on.
+    assert.equal((await cache.getState()).sourceSyncState, null);
+    await syncSuccessfully(engine);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+  });
+
   it("skips a sync that falls due while one is still running", async (testContext) => {
     useFakeClock(testContext);
     const { server, engine } = createSyncSetup();
@@ -475,6 +591,31 @@ describe("expired session", () => {
     await engine.sync();
 
     assert.equal(signInHost.openedPages.length, 2);
+  });
+
+  it("reports an unreachable server as a connection error, without opening the sign-in page", async () => {
+    const { server, signInHost, cache, createSource, createEngine } = await createSyncedSetup(
+      SMALL_CALENDAR_EVENT_COUNT,
+    );
+    signInHost.openedPages.length = 0;
+    server.isReachable = false;
+
+    // A restart loses the token, so the new source has to sign in first.
+    const result = await createEngine(createSource()).sync();
+
+    assert.equal(result.status, SyncStatus.FAILED);
+    assert.equal(result.error.type, "ConnectionError");
+    assert.equal(signInHost.openedPages.length, 0);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+  });
+
+  it("checks a token the page sends repeatedly only once", async () => {
+    const { server, signInHost, source } = createSyncSetup();
+    signInHost.repeatedTokenEventCount = 3;
+
+    await source.signIn({ interactive: true });
+
+    assert.equal(server.requestsFor("GetFolder").length, 1);
   });
 
   it("recovers once the user has signed in interactively", async () => {

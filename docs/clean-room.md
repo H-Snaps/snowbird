@@ -28,6 +28,7 @@ in section 9 of the spec and its updated sections 4.2 and 4.3.
 | 10 | May the engine's cache be backed by the Thunderbird calendar itself (items) plus `storage.local` (sync state), rather than a second copy of every event? | User, 2026-12-16: yes. |
 | 11 | Are `windows-iana`, `ical.js` and `luxon` acceptable as vendored libraries? | User, 2026-12-16: yes. |
 | 12 | How should the developer setting write sanitised responses to a local folder? A WebExtension can't write to a chosen folder without the `downloads` permission or privileged code, and 4.2 says to request nothing broader. | User, 2026-12-16: add the `downloads` permission and save into a `snowbird-fixtures` folder inside the downloads folder. |
+| 14 | The shared format has no week start. Exchange's `FirstDayOfWeek` is therefore dropped, and a rule such as "every 2 weeks on Sunday and Monday" can land on the wrong weeks when the mailbox's week starts on Sunday. Should `recurrence` gain a `weekStart` field? | open |
 | 13 | Should work be committed and pushed to `claude/snowbird-implementation` as it progresses? | User, 2026-12-16: commit as you go. |
 
 ## External sources
@@ -48,6 +49,12 @@ Base: `https://raw.githubusercontent.com/thunderbird/thunderbird-desktop/THUNDER
 - `calendar/providers/storage/CalStorageCalendar.sys.mjs`
 - `calendar/base/src/CalCalendarManager.sys.mjs`
 - `calendar/base/src/CalEvent.sys.mjs`
+- `calendar/base/src/CalItemBase.sys.mjs`
+- `calendar/base/src/CalICSService.sys.mjs`
+- `calendar/base/src/CalTimezoneService.sys.mjs`
+- `calendar/base/src/moz.build`
+- `calendar/base/modules/Ical.sys.mjs` (also run under Node, outside the
+  repository, to expand the recurrence rules Snowbird writes)
 - `calendar/base/src/CalIcsParser.sys.mjs`
 - `calendar/base/modules/calUtils.sys.mjs`
 - `calendar/base/modules/utils/calProviderUtils.sys.mjs`
@@ -103,6 +110,17 @@ source" below.
 - `notifications.create` marks `buttons` as unsupported.
 - `webRequest.filterResponseData` and `webRequest.onSendHeaders` are in the
   toolkit schema.
+- Thunderbird reads an event's HTML description from the `ALTREP` parameter
+  of `DESCRIPTION`, in the form `data:text/html,<percent-encoded HTML>`
+  (`CalItemBase.sys.mjs`). Snowbird writes it that way, not as `X-ALT-DESC`.
+- `TZID` values are resolved through Thunderbird's own time zone service, so
+  no `VTIMEZONE` is written.
+- Thunderbird 161's `Ical.sys.mjs` expands `BYMONTHDAY=28,29,30;BYSETPOS=-1`
+  and `BYMONTHDAY=-1` as intended. The npm release of ical.js that Snowbird
+  bundles for writing does not expand the first form correctly, but Snowbird
+  never expands rules itself.
+- The calendar manager loads its calendars from the preferences the first
+  time `getCalendars()` is called, synchronously.
 - `extensions.experiments.enabled` is true. A new preference pair,
   `extensions.experiments.suppressed` (default false) and
   `extensions.experiments.allowed` (an id list), exists; if suppression is
@@ -123,13 +141,27 @@ Each should be checked against a real recording.
 - **Recurrence range.** `NumberedRecurrence`, `EndDateRecurrence` and
   `NoEndRecurrence` are assumed as the `RecurrenceRange.__type` names.
 - **GetItem results.** A result with `ResponseCode` `ErrorItemNotFound` is
-  skipped quietly; any other failing result is skipped with a log line, so one
-  unreadable item can't block every sync.
-- **OverBudgetException** is detected by its name anywhere in the response
-  text, whatever the HTTP status.
+  left out, as the item was deleted since it was listed. Any other failing
+  result fails the sync, so the item is asked for again next time instead of
+  being lost.
+- **Listings.** A FindItem result without `RootFolder.TotalItemsInView` is an
+  error, so it can never pass for a complete, empty listing.
+- **OverBudgetException** is detected by its name anywhere in a failed
+  response, or in the top-level text fields of a successful one's `Body`.
+- **Reachability probe.** Before a silent sign-in, one `HEAD` request goes to
+  the Outlook address. If it fails, the sign-in window isn't opened and the
+  failure is reported as a connection error, not as a sign-in the user must
+  complete.
+- **Supported hosts.** The Outlook address must be on `outlook.office.com`
+  (or `outlook.office365.com`, which is rewritten) or
+  `outlook.cloud.microsoft`, the only hosts the add-on may contact.
+- **Another account.** Signing in as a different address creates a second
+  calendar with a full sync. The first calendar is left for the user to
+  delete.
 - **Sensitivity `Personal`** is treated as private.
-- **Day of month above 28** becomes "the last of days 28 to N" in the RRULE,
-  because Exchange falls back to the month's last day.
+- **Day of month above 28.** Day 31 becomes `BYMONTHDAY=-1`; days 29 and 30
+  become "the last of days 28 to N". Exchange is assumed to fall back to the
+  month's last day.
 - **All-day events** take their dates from `Start` and `End` read in the
   event's own time zone.
 - **First-sync paging overlap.** Each first-sync page starts 20 items early.
@@ -153,3 +185,19 @@ Each should be checked against a real recording.
   are covered by `node --test`. The wiring test uses fake WebExtension APIs.
 - No code has run inside Thunderbird. `docs/manual-tests.md` lists the checks
   still to do.
+
+## Code review
+
+An independent review of the whole change set was run on 2026-12-16 under the
+same clean-room rules. Its findings were fixed, except these, which are left
+open on purpose:
+
+- week start of weekly rules (question 14);
+- the losing item of a UID clash is not restored when the winner is deleted,
+  until it is next modified;
+- `RecurrenceId` is preferred over `OriginalStart`, as the spec says; check
+  this against the first recording;
+- CLDR's older zone names (such as `Asia/Calcutta`) are passed to Thunderbird
+  as they are; check that Thunderbird knows them;
+- a "Sign in" click made during a silent attempt waits for that attempt (up to
+  45 seconds) before the window appears.

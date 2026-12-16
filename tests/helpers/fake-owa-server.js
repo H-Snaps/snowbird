@@ -8,6 +8,7 @@ const HTTP_STATUS_OK = 200;
 const HTTP_STATUS_UNAUTHORIZED = 401;
 const BEARER_PREFIX = "Bearer ";
 const DESCENDING = "Descending";
+const PROBE_METHOD = "HEAD";
 
 function jsonResponse(content, status = HTTP_STATUS_OK) {
   return new Response(JSON.stringify(content), {
@@ -33,6 +34,8 @@ export class FakeOwaServer {
   #plannedResponders = [];
   #runningRequestCount = 0;
   highestParallelRequestCount = 0;
+  /** False imitates a network outage. */
+  isReachable = true;
   /**
    * When set, sees every request first; a Response it returns replaces the
    * normal one.
@@ -43,6 +46,12 @@ export class FakeOwaServer {
 
   /** Bound, so it can be passed around as `fetch`. */
   fetch = async (url, options) => {
+    if (!this.isReachable) {
+      throw new TypeError("NetworkError when attempting to fetch resource.");
+    }
+    if (options.method === PROBE_METHOD) {
+      return new Response(null, { status: HTTP_STATUS_OK });
+    }
     const request = {
       action: options.headers.Action,
       body: JSON.parse(options.body).Body,

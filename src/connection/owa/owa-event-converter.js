@@ -11,6 +11,7 @@ import {
   AttendeeRole,
   EventStatus,
   Frequency,
+  isSameAddress,
   LAST_WEEK_OF_MONTH,
   Privacy,
   Response,
@@ -151,14 +152,6 @@ function attendeesOf(owaAttendees, role) {
   }));
 }
 
-function isSameAddress(firstAddress, secondAddress) {
-  return (
-    Boolean(firstAddress) &&
-    Boolean(secondAddress) &&
-    firstAddress.toLowerCase() === secondAddress.toLowerCase()
-  );
-}
-
 /**
  * Uses the item's own MyResponseType when the server sent one, and otherwise
  * works the answer out from the organizer and attendees.
@@ -294,15 +287,21 @@ export function convertOwaItem(
       occurrenceItem.StartTimeZone ?? owaItem.StartTimeZone,
       warn,
     );
+    const originalStart = toZonedIso(
+      occurrenceItem.RecurrenceId ?? occurrenceReference.OriginalStart,
+      timeZone,
+    );
+    const changedOccurrence = convertCommonFields(occurrenceItem, occurrenceTimeZone, userAddress);
+    if (originalStart === null || changedOccurrence.start === null) {
+      warn("A changed occurrence has no usable start; showing it unchanged");
+      continue;
+    }
     changedOccurrences.push({
-      ...convertCommonFields(occurrenceItem, occurrenceTimeZone, userAddress),
+      ...changedOccurrence,
       recurrence: null,
       cancelledOccurrences: [],
       changedOccurrences: [],
-      originalStart: toZonedIso(
-        occurrenceItem.RecurrenceId ?? occurrenceReference.OriginalStart,
-        timeZone,
-      ),
+      originalStart,
     });
   }
 

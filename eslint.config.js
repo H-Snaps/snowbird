@@ -12,6 +12,7 @@ const sharedGlobals = {
   URL: "readonly",
   atob: "readonly",
   console: "readonly",
+  encodeURIComponent: "readonly",
   clearTimeout: "readonly",
   setTimeout: "readonly",
 };

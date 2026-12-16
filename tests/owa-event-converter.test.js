@@ -286,6 +286,22 @@ describe("converting cancelled and changed occurrences", () => {
     assert.equal(movedOccurrence.recurrence, null);
   });
 
+  it("leaves out a changed occurrence that has no original start, and warns", async () => {
+    const [seriesItem] = await loadFixtureItems("get-item-series-with-exceptions.json");
+    const [occurrenceItem] = await loadFixtureItems("get-item-changed-occurrence.json");
+    delete occurrenceItem.RecurrenceId;
+    delete seriesItem.ModifiedOccurrences[0].OriginalStart;
+    const warnings = [];
+
+    const series = convertOwaItem(seriesItem, {
+      occurrenceItemsById: new Map([[occurrenceItem.ItemId.Id, occurrenceItem]]),
+      warn: (message) => warnings.push(message),
+    });
+
+    assert.deepEqual(series.changedOccurrences, []);
+    assert.equal(warnings.length, 1);
+  });
+
   it("leaves out a changed occurrence whose details are missing, and warns", async () => {
     const [seriesItem] = await loadFixtureItems("get-item-series-with-exceptions.json");
     const warnings = [];

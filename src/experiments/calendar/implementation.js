@@ -23,6 +23,9 @@ const LAST_MODIFIED_PROPERTY = "X-SNOWBIRD-LAST-MODIFIED";
 const NO_ITEM_LIMIT = 0;
 
 function findCalendar(calendarId) {
+  // Listing the calendars first makes the manager load them from the
+  // preferences, so a calendar that exists is never mistaken for a deleted one.
+  cal.manager.getCalendars();
   const calendar = calendarId ? cal.manager.getCalendarById(calendarId) : null;
   return calendar?.type === LOCAL_CALENDAR_TYPE ? calendar : null;
 }
@@ -120,9 +123,13 @@ var snowbirdCalendar = class extends ExtensionCommon.ExtensionAPI {
 
         async applyChanges(calendarId, { upsertICalendarTexts, deleteItemIds }) {
           const calendar = requireCalendar(calendarId);
+          let unreadableTextCount = 0;
           await writeToReadOnlyCalendar(calendar, async () => {
             for (const iCalendarText of upsertICalendarTexts) {
-              for (const item of parseItems(iCalendarText)) {
+              const items = parseItems(iCalendarText);
+              // The parser logs a text it can't read instead of throwing.
+              unreadableTextCount += items.length === 0 ? 1 : 0;
+              for (const item of items) {
                 await upsertItem(calendar, item);
               }
             }
@@ -130,6 +137,7 @@ var snowbirdCalendar = class extends ExtensionCommon.ExtensionAPI {
               await deleteItem(calendar, itemId);
             }
           });
+          return { unreadableTextCount };
         },
       },
     };

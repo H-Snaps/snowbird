@@ -148,6 +148,16 @@ describe("background script", () => {
     assert.equal(onlyCalendar().itemsById.size, EVENT_COUNT);
   });
 
+  it("does not empty the calendar when a rebuild cannot reach the server", async () => {
+    globalThis.navigator.onLine = false;
+
+    const reply = await thunderbird.sendCommand("rebuildCalendar");
+    globalThis.navigator.onLine = true;
+
+    assert.match(reply.errorMessage, /offline/);
+    assert.equal(onlyCalendar().itemsById.size, EVENT_COUNT);
+  });
+
   it("keeps the events and notifies once when the user must sign in again", async () => {
     server.expireAllAccessTokens();
     thunderbird.hasValidSession = false;
@@ -182,5 +192,19 @@ describe("background script", () => {
     assert.equal(storedSettings().isSignedOut, true);
     assert.equal(server.requests.length, requestCountAfterSignOut);
     assert.equal(onlyCalendar().itemsById.size, EVENT_COUNT);
+  });
+
+  it("gives another account a calendar of its own with a full sync", async () => {
+    thunderbird.userAddress = "other.user@example.com";
+
+    await thunderbird.sendCommand("signIn");
+    const reply = await thunderbird.sendCommand("syncNow");
+
+    assert.equal(reply.errorMessage, undefined);
+    const calendarNames = [...thunderbird.calendars.values()].map((calendar) => calendar.name);
+    assert.deepEqual(calendarNames, ["una.user@example.com", "other.user@example.com"]);
+    const newCalendar = [...thunderbird.calendars.values()].at(-1);
+    assert.equal(newCalendar.itemsById.size, EVENT_COUNT);
+    assert.equal(storedSettings().accountAddress, "other.user@example.com");
   });
 });

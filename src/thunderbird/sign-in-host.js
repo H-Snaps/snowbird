@@ -6,6 +6,8 @@
 // popup window with its own cookie container, and reports the page's network
 // traffic to the connection, which picks its token out of it.
 
+import { NetworkEventKind } from "../connection/calendar-source.js";
+
 const CONTAINER_NAME = "Snowbird";
 const CONTAINER_COLOUR = "blue";
 const CONTAINER_ICON = "briefcase";
@@ -81,7 +83,7 @@ export class ThunderbirdSignInHost {
     const onSendHeaders = (requestDetails) => {
       if (isFromSignInPage(requestDetails)) {
         report({
-          kind: "requestHeaders",
+          kind: NetworkEventKind.REQUEST_HEADERS,
           url: requestDetails.url,
           headers: requestDetails.requestHeaders,
         });
@@ -103,7 +105,7 @@ export class ThunderbirdSignInHost {
       responseFilter.onstop = () => {
         responseFilter.close();
         report({
-          kind: "responseBody",
+          kind: NetworkEventKind.RESPONSE_BODY,
           url: requestDetails.url,
           requestFormData: firstValueOfEachField(requestDetails.requestBody?.formData),
           body: responseText + decoder.decode(),
@@ -133,8 +135,8 @@ export class ThunderbirdSignInHost {
       timeLimitMs,
     );
 
-    try {
-      // The listeners are in place first, so the page's earliest requests are seen.
+    // The listeners are in place first, so the page's earliest requests are seen.
+    const openWindow = async () => {
       const signInWindow = await browser.windows.create({
         type: POPUP_WINDOW_TYPE,
         url,
@@ -144,7 +146,10 @@ export class ThunderbirdSignInHost {
       signInWindowId = signInWindow.id;
       const [signInTab] = await browser.tabs.query({ windowId: signInWindowId });
       signInTabId = signInTab?.id ?? null;
-      await outcome;
+    };
+    try {
+      // Racing means the time limit also covers a window that never opens.
+      await Promise.race([outcome, openWindow().then(() => outcome)]);
     } finally {
       clearTimeout(timeLimitTimer);
       browser.webRequest.onSendHeaders.removeListener(onSendHeaders);

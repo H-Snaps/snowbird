@@ -171,6 +171,23 @@ export const Frequency = Object.freeze({
   YEARLY: "yearly",
 });
 export const LAST_WEEK_OF_MONTH = -1;
+export const NetworkEventKind = Object.freeze({
+  REQUEST_HEADERS: "requestHeaders",
+  RESPONSE_BODY: "responseBody",
+});
+
+/**
+ * @param {string|null|undefined} firstAddress
+ * @param {string|null|undefined} secondAddress
+ * @returns {boolean} whether both are the same email address.
+ */
+export function isSameAddress(firstAddress, secondAddress) {
+  return (
+    Boolean(firstAddress) &&
+    Boolean(secondAddress) &&
+    firstAddress.toLowerCase() === secondAddress.toLowerCase()
+  );
+}
 
 /** Base class, so callers can tell connection errors from programming errors. */
 export class CalendarSourceError extends Error {

@@ -5,7 +5,8 @@
 // Picks the access token out of the sign-in page's network traffic, and reads
 // the user's address from the token's claims. Tokens are never logged.
 
-import { serviceUrl } from "./owa-client.js";
+import { NetworkEventKind } from "../calendar-source.js";
+import { SUPPORTED_HOSTS, baseUrlOfHost, serviceUrl } from "./owa-client.js";
 
 const TOKEN_ENDPOINT_PATTERNS = [
   "https://login.microsoftonline.com/*/oauth2/v2.0/token*",
@@ -23,12 +24,13 @@ const JWT_PART_SEPARATOR = ".";
 const JWT_PAYLOAD_INDEX = 1;
 
 /**
- * @param {string} baseUrl - a normalised base URL.
+ * The page may be served from either Outlook host, so both are watched.
+ *
  * @returns {{requestHeaderUrlPatterns: string[], responseBodyUrlPatterns: string[]}}
  */
-export function tokenUrlPatterns(baseUrl) {
+export function tokenUrlPatterns() {
   return {
-    requestHeaderUrlPatterns: [`${serviceUrl(baseUrl)}*`],
+    requestHeaderUrlPatterns: SUPPORTED_HOSTS.map((host) => `${serviceUrl(baseUrlOfHost(host))}*`),
     responseBodyUrlPatterns: TOKEN_ENDPOINT_PATTERNS,
   };
 }
@@ -60,10 +62,10 @@ function tokenFromTokenResponse(requestFormData = {}, body = "") {
  * @returns {string|null} a token that may be usable, or null.
  */
 export function extractCandidateToken(networkEvent) {
-  if (networkEvent.kind === "requestHeaders") {
+  if (networkEvent.kind === NetworkEventKind.REQUEST_HEADERS) {
     return tokenFromRequestHeaders(networkEvent.headers);
   }
-  if (networkEvent.kind === "responseBody") {
+  if (networkEvent.kind === NetworkEventKind.RESPONSE_BODY) {
     return tokenFromTokenResponse(networkEvent.requestFormData, networkEvent.body);
   }
   return null;

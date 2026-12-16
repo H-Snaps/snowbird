@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import ICAL from "../src/vendor/ical.js";
 import { convertOwaItem } from "../src/connection/owa/owa-event-converter.js";
 import { convertEventToICalendar } from "../src/thunderbird/ical-converter.js";
 import { withoutUidClashLosers } from "../src/thunderbird/uid-clashes.js";
@@ -26,6 +27,17 @@ async function iCalendarLinesOfFixture(fileName) {
       return [owaItem.ItemId.Id, iCalendarText.replace(FOLDED_LINE_BREAK, "").split("\r\n")];
     }),
   );
+}
+
+function mainEventOf(iCalendarText) {
+  return new ICAL.Component(ICAL.parse(iCalendarText)).getFirstSubcomponent("vevent");
+}
+
+function htmlAlternativeOf(descriptionProperty) {
+  const HTML_ALTERNATIVE_PREFIX = "data:text/html,";
+  const alternative = descriptionProperty.getParameter("altrep");
+  assert.ok(alternative.startsWith(HTML_ALTERNATIVE_PREFIX));
+  return decodeURIComponent(alternative.slice(HTML_ALTERNATIVE_PREFIX.length));
 }
 
 function recurrenceRuleOf(lines) {
@@ -97,13 +109,38 @@ describe("converting single events to iCalendar", () => {
     assert.ok(linesByItemId.get("item-new-york").includes("CLASS:CONFIDENTIAL"));
   });
 
-  it("keeps the description as text and as HTML", async () => {
-    const lines = (await iCalendarLinesOfFixture("get-item-single-events.json")).get(
-      "item-meeting",
-    );
+  it("keeps the description as text, with the HTML form where Thunderbird looks for it", async () => {
+    const [owaItem] = await loadFixtureItems("get-item-single-events.json");
+    const event = convertOwaItem(owaItem, CONVERSION_OPTIONS);
 
-    assert.ok(lines.includes("DESCRIPTION:Agenda & notes"));
-    assert.ok(lines.some((line) => line.startsWith("X-ALT-DESC;FMTTYPE=text/html:<html>")));
+    const description = mainEventOf(convertEventToICalendar(event)).getFirstProperty("description");
+
+    assert.equal(description.getFirstValue(), "Agenda & notes");
+    assert.equal(htmlAlternativeOf(description), event.descriptionHtml);
+  });
+
+  it("keeps a multi-line HTML body from adding properties or reminders", async () => {
+    const [owaItem] = await loadFixtureItems("get-item-single-events.json");
+    const event = convertOwaItem(owaItem, CONVERSION_OPTIONS);
+    event.descriptionHtml = [
+      "<html>",
+      "<body>",
+      "DTSTART:19990101T000000Z",
+      "BEGIN:VALARM",
+      "TRIGGER:-PT15M",
+      "END:VALARM",
+      "</body></html>",
+    ].join("\r\n");
+
+    const iCalendarText = convertEventToICalendar(event, CONVERSION_OPTIONS);
+    const mainEvent = mainEventOf(iCalendarText);
+
+    assert.equal(mainEvent.getAllSubcomponents("valarm").length, 0);
+    assert.equal(mainEvent.getAllProperties("dtstart").length, 1);
+    assert.equal(
+      htmlAlternativeOf(mainEvent.getFirstProperty("description")),
+      event.descriptionHtml,
+    );
   });
 
   it("records the server item id and modification time for the cache", async () => {
@@ -114,6 +151,21 @@ describe("converting single events to iCalendar", () => {
     assert.ok(lines.includes("UID:uid-item-meeting"));
     assert.ok(lines.includes("X-SNOWBIRD-SOURCE-ID:item-meeting"));
     assert.ok(lines.includes("X-SNOWBIRD-LAST-MODIFIED:2026-11-02T09:15:00+00:00"));
+  });
+
+  it("writes text that parses back, for every fixture", async () => {
+    const fixtureNames = [
+      "get-item-single-events.json",
+      "get-item-recurrence-patterns.json",
+      "get-item-series-with-exceptions.json",
+    ];
+    for (const fixtureName of fixtureNames) {
+      for (const owaItem of await loadFixtureItems(fixtureName)) {
+        const event = convertOwaItem(owaItem, CONVERSION_OPTIONS);
+        const mainEvent = mainEventOf(convertEventToICalendar(event, CONVERSION_OPTIONS));
+        assert.equal(mainEvent.getFirstPropertyValue("uid"), event.id);
+      }
+    }
   });
 
   it("never writes a reminder", async () => {
@@ -146,7 +198,7 @@ describe("converting recurrence to iCalendar", () => {
     });
   }
 
-  it("writes a day past the 28th as the last of the days that exist", async () => {
+  async function ruleForDayOfMonth(dayOfMonth) {
     const [owaItem] = await loadFixtureItems("get-item-recurrence-patterns.json");
     const event = convertOwaItem(owaItem);
     event.recurrence = {
@@ -154,12 +206,17 @@ describe("converting recurrence to iCalendar", () => {
       frequency: "monthly",
       interval: 1,
       count: null,
-      dayOfMonth: 31,
+      dayOfMonth,
     };
+    return recurrenceRuleOf(convertEventToICalendar(event).split("\r\n"));
+  }
 
-    const iCalendarText = convertEventToICalendar(event);
+  it("writes day 31 as the last day of the month", async () => {
+    assert.equal(await ruleForDayOfMonth(31), "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1");
+  });
 
-    assert.match(iCalendarText, /RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30,31;BYSETPOS=-1/);
+  it("writes day 30 as the last of the days that exist", async () => {
+    assert.equal(await ruleForDayOfMonth(30), "RRULE:FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1");
   });
 
   it("writes cancelled occurrences as exclusions and changed ones as exceptions", async () => {

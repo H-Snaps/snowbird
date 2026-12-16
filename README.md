@@ -28,13 +28,13 @@ File", and choose `dist/snowbird-1.0.0.xpi`.
 
 ## Develop
 
-| Command | What it does |
-|---|---|
-| `npm test` | Runs the Node tests. |
-| `npm run lint` | Runs ESLint and checks formatting. |
-| `npm run format` | Formats the code with Prettier. |
-| `npm run vendor` | Copies the bundled libraries from `node_modules` into `src/vendor`. |
-| `npm run package` | Builds the `.xpi` file in `dist`. |
+| Command           | What it does                                                        |
+| ----------------- | ------------------------------------------------------------------- |
+| `npm test`        | Runs the Node tests.                                                |
+| `npm run lint`    | Runs ESLint and checks formatting.                                  |
+| `npm run format`  | Formats the code with Prettier.                                     |
+| `npm run vendor`  | Copies the bundled libraries from `node_modules` into `src/vendor`. |
+| `npm run package` | Builds the `.xpi` file in `dist`.                                   |
 
 ## Layout
 
@@ -53,11 +53,11 @@ docs/
 
 ## Bundled libraries
 
-| Library | Version | Licence | Used for |
-|---|---|---|---|
-| ical.js | 2.2.1 | MPL-2.0 | Writing iCalendar text |
-| luxon | 3.7.2 | MIT | Time zone offsets |
-| windows-iana | 5.1.0 | MIT | Windows to IANA time zone names (CLDR data) |
+| Library      | Version | Licence | Used for                                    |
+| ------------ | ------- | ------- | ------------------------------------------- |
+| ical.js      | 2.2.1   | MPL-2.0 | Writing iCalendar text                      |
+| luxon        | 3.7.2   | MIT     | Time zone offsets                           |
+| windows-iana | 5.1.0   | MIT     | Windows to IANA time zone names (CLDR data) |
 
 ## Privacy
 

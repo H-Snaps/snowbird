@@ -4,6 +4,7 @@
 
 // The add-on's settings, kept in its own local storage.
 
+import { CalendarSourceError } from "../connection/calendar-source.js";
 import { DEFAULT_BASE_URL, normaliseBaseUrl } from "../connection/owa/owa-client.js";
 import { DEFAULT_CHECK_INTERVAL_MINUTES, MINIMUM_CHECK_INTERVAL_MINUTES } from "./messages.js";
 
@@ -17,6 +18,7 @@ const SETTINGS_KEY = "settings";
  * @property {string|null} calendarId - the Thunderbird calendar in use.
  * @property {boolean} isSignedOut - true until the user first signs in, and
  *   after they sign out; no silent sign-in is tried meanwhile.
+ * @property {string|null} accountAddress - whose events the calendar holds.
  */
 
 /** @type {Settings} */
@@ -26,6 +28,7 @@ const DEFAULT_SETTINGS = Object.freeze({
   saveSanitisedResponses: false,
   calendarId: null,
   isSignedOut: true,
+  accountAddress: null,
 });
 
 /** @returns {Promise<Settings>} */
@@ -53,8 +56,13 @@ export function validateUserSettings(input) {
   let baseUrl;
   try {
     baseUrl = normaliseBaseUrl(input.baseUrl);
-  } catch {
-    throw new Error("The Outlook address is not a valid web address.");
+  } catch (error) {
+    // An unsupported host has its own message; anything else is not a URL.
+    throw new Error(
+      error instanceof CalendarSourceError
+        ? error.message
+        : "The Outlook address is not a valid web address.",
+    );
   }
   const checkIntervalMinutes = Number(input.checkIntervalMinutes);
   if (

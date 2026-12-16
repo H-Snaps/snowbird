@@ -45,4 +45,6 @@ for (const packagedFile of packagedFiles) {
 }
 archive.end();
 await pipeline(archive.outputStream, createWriteStream(outputPath));
-console.log(`packaged ${packagedFiles.length} files into ${path.relative(projectDirectory, outputPath)}`);
+console.log(
+  `packaged ${packagedFiles.length} files into ${path.relative(projectDirectory, outputPath)}`,
+);

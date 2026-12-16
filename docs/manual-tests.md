@@ -67,9 +67,16 @@ still lists it, and disappears once you remove it in Outlook.
 Expected: Thunderbird shows the series, with the moved occurrence at its new
 time only and the deleted occurrence missing.
 
-Repeat with at least one of each: daily, monthly on a date, monthly on "the
-last Tuesday", yearly, and an all-day event. For the all-day event, check it
-sits on the right day.
+Repeat with at least one of each: daily, monthly on a date, monthly on the
+31st, monthly on "the last Tuesday", yearly, every two weeks on two days, and
+an all-day event. For the all-day event, check it sits on the right day. For
+the fortnightly one, check it falls in the same weeks as in Outlook.
+
+Also check:
+
+- a meeting with a formatted description shows its formatting when opened;
+- a meeting created in a time zone such as India's or Ukraine's shows at the
+  right time, and the Error Console reports no unknown time zone.
 
 ## 5. Offline
 
@@ -128,6 +135,11 @@ minimised sign-in window closes by itself.
   minutes.
 - "Sign out" returns the state to "○ Not signed in", keeps the events, and the
   next "Sign in" asks for your account again.
+- Type an Outlook address on another host, such as `https://example.com/owa/`,
+  and save. It is refused with a message.
+- Go offline and choose "Rebuild calendar". It is refused and the events stay.
+- If you have a second account: sign out, sign in with it, and check it gets a
+  calendar of its own while the first calendar is left as it was.
 
 ## 9. Recording fixtures
 

@@ -4,6 +4,9 @@
 
 // The clock is passed into layers 1 and 2, so tests can control time.
 
+export const MILLISECONDS_PER_SECOND = 1000;
+export const MILLISECONDS_PER_MINUTE = 60 * MILLISECONDS_PER_SECOND;
+
 /**
  * @typedef {object} Clock
  * @property {() => number} now - milliseconds since the epoch.

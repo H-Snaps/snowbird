@@ -97,6 +97,14 @@ export class ThunderbirdCalendarCache {
 
   async #applyChanges(changes) {
     this.#storedItems = null;
-    await browser.snowbirdCalendar.applyChanges(this.#calendarId, changes);
+    const { unreadableTextCount } = await browser.snowbirdCalendar.applyChanges(
+      this.#calendarId,
+      changes,
+    );
+    if (unreadableTextCount > 0) {
+      this.#log.warn(
+        `Thunderbird could not read ${unreadableTextCount} event(s); they are not shown`,
+      );
+    }
   }
 }

@@ -12,6 +12,8 @@ export class FakeSignInHost {
   hasValidSession = true;
   /** When set, the page presents this token instead of a newly issued one. */
   accessTokenToPresent = null;
+  /** How many of the page's requests carry the token. */
+  repeatedTokenEventCount = 1;
   #server;
 
   /** @param {import("./fake-owa-server.js").FakeOwaServer} server */
@@ -25,16 +27,18 @@ export class FakeSignInHost {
       throw new Error("The sign-in page waited for the user");
     }
     // The page calls service.svc with its fresh token, as Outlook on the web does.
-    const hasSucceeded = await watch.onNetworkEvent({
+    const accessToken = this.accessTokenToPresent ?? this.#server.issueAccessToken();
+    const networkEvent = {
       kind: "requestHeaders",
       url: watch.requestHeaderUrlPatterns[0],
-      headers: [
-        {
-          name: "Authorization",
-          value: `Bearer ${this.accessTokenToPresent ?? this.#server.issueAccessToken()}`,
-        },
-      ],
-    });
+      headers: [{ name: "Authorization", value: `Bearer ${accessToken}` }],
+    };
+    const outcomes = await Promise.all(
+      Array.from({ length: this.repeatedTokenEventCount }, () =>
+        watch.onNetworkEvent(networkEvent),
+      ),
+    );
+    const hasSucceeded = outcomes.some(Boolean);
     if (!hasSucceeded) {
       throw new Error("The token was not accepted");
     }
