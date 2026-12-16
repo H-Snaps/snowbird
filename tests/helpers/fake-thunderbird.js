@@ -182,7 +182,7 @@ export class FakeThunderbird {
           });
         }
         deleteItemIds.forEach((itemId) => calendar.itemsById.delete(itemId));
-        return { unreadableTextCount: 0 };
+        return { unstoredEventCount: 0 };
       },
     };
   }

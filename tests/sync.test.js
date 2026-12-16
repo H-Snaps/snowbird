@@ -286,6 +286,46 @@ describe("one failing event", () => {
     );
   });
 
+  it("is not assumed when the server refuses every event: the sync fails instead", async () => {
+    const { server, cache, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+    sourceIdsOfEvents(SMALL_CALENDAR_EVENT_COUNT).forEach((sourceId) =>
+      server.failingItemIds.add(sourceId),
+    );
+
+    const result = await engine.sync();
+
+    assert.equal(result.status, SyncStatus.FAILED);
+    assert.equal(result.error.type, "ErrorInternalServerError");
+    const state = await cache.getState();
+    assert.equal(state.sourceSyncState, null);
+    assert.deepEqual(state.failingEvents, []);
+    assert.equal(state.lastSuccessfulSyncTime, null);
+  });
+
+  it("is not assumed when every request for details fails as a whole", async () => {
+    const { server, cache, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+    sourceIdsOfEvents(SMALL_CALENDAR_EVENT_COUNT).forEach((sourceId) =>
+      server.batchBreakingItemIds.add(sourceId),
+    );
+
+    const result = await engine.sync();
+
+    assert.equal(result.status, SyncStatus.FAILED);
+    assert.equal(result.error.type, "HttpError");
+    assert.deepEqual((await cache.getState()).failingEvents, []);
+  });
+
+  it("does not hold back deletions", async () => {
+    const { server, cache, engine } = await createSetupWithFailingEvent();
+    server.removeItem("item-1");
+
+    await syncSuccessfully(engine);
+
+    assert.equal(cache.sourceIds.includes("item-1"), false);
+  });
+
   it("is skipped after three failed checks and then retried hourly", async (testContext) => {
     useFakeClock(testContext);
     const { server, cache, engine } = await createSetupWithFailingEvent();

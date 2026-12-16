@@ -139,6 +139,22 @@ function isServerRefusal(error) {
   );
 }
 
+/**
+ * When every item of a batch of several fails, the fault lies with the
+ * request or the server, not with one event. The sync must then fail with
+ * that error, not carry on as if it had read an empty calendar.
+ *
+ * @param {{failedItemIds: string[]}} fetched
+ * @param {string[]} batchOfIds
+ * @param {Error|null} failure - what the server answered.
+ */
+function throwIfEveryItemFailed(fetched, batchOfIds, failure) {
+  const hasSeveralItems = batchOfIds.length > SINGLE_ITEM_BATCH_SIZE;
+  if (hasSeveralItems && fetched.failedItemIds.length === batchOfIds.length) {
+    throw failure;
+  }
+}
+
 function splitIntoBatches(values, batchSize) {
   const batches = [];
   for (let startIndex = 0; startIndex < values.length; startIndex += batchSize) {
@@ -201,7 +217,7 @@ export class OwaCalendarSource {
       );
     }
     // Only one sign-in runs at a time; other callers wait for it.
-    for (;;) {
+    while (true) {
       if (this.#signInInProgress === null) {
         if (!interactive && this.#isSilentSignInOnHold()) {
           throw new SignInRequiredError("Waiting before the next silent sign-in attempt");
@@ -397,10 +413,9 @@ export class OwaCalendarSource {
     if (!Number.isInteger(rootFolder?.TotalItemsInView)) {
       throw new CalendarSourceError(ERROR_TYPE_INVALID_RESPONSE, "The listing has no total");
     }
-    const items = (rootFolder.Items ?? []).map((owaItem) => ({
-      id: owaItem.ItemId.Id,
-      lastModified: owaItem.LastModifiedTime,
-    }));
+    const items = (rootFolder.Items ?? [])
+      .map((owaItem) => ({ id: owaItem.ItemId?.Id, lastModified: owaItem.LastModifiedTime }))
+      .filter((item) => item.id);
     const totalReported = rootFolder.TotalItemsInView;
     const nextOffset = rootFolder.IndexedPagingOffset ?? findOptions.offset + items.length;
     return {
@@ -421,7 +436,9 @@ export class OwaCalendarSource {
   async #fetchEvents(itemIds, signal) {
     const fetched = await this.#getItems(itemIds, signal);
     const occurrenceItemIdsOf = (owaItem) =>
-      (owaItem.ModifiedOccurrences ?? []).map((occurrence) => occurrence.ItemId.Id);
+      (owaItem.ModifiedOccurrences ?? [])
+        .map((occurrence) => occurrence.ItemId?.Id)
+        .filter(Boolean);
     const fetchedOccurrences = await this.#getItems(
       fetched.items.flatMap(occurrenceItemIdsOf),
       signal,
@@ -490,9 +507,12 @@ export class OwaCalendarSource {
         return { items: [], failedItemIds: batchOfIds };
       }
       // One bad item can fail its whole batch, so each is asked for alone.
-      return this.#getItems(batchOfIds, signal, SINGLE_ITEM_BATCH_SIZE);
+      const fetchedAlone = await this.#getItems(batchOfIds, signal, SINGLE_ITEM_BATCH_SIZE);
+      throwIfEveryItemFailed(fetchedAlone, batchOfIds, error);
+      return fetchedAlone;
     }
     const fetched = { items: [], failedItemIds: [] };
+    let firstFailure = null;
     results.forEach((result, resultIndex) => {
       const hasFailed = Boolean(result.MessageText);
       if (!hasFailed) {
@@ -501,8 +521,10 @@ export class OwaCalendarSource {
         // An item deleted since it was listed is simply left out.
         this.#log.warn(`An event could not be fetched: ${result.ResponseCode}`);
         fetched.failedItemIds.push(batchOfIds[resultIndex]);
+        firstFailure ??= new CalendarSourceError(result.ResponseCode, result.MessageText);
       }
     });
+    throwIfEveryItemFailed(fetched, batchOfIds, firstFailure);
     return fetched;
   }
 

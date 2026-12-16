@@ -8,8 +8,9 @@
 import { SignInRequiredError, isSameAddress } from "../connection/calendar-source.js";
 import { MILLISECONDS_PER_MINUTE, systemClock } from "../connection/clock.js";
 import { OwaCalendarSource } from "../connection/owa/owa-calendar-source.js";
+import { ERROR_TYPE_CONNECTION } from "../connection/owa/owa-client.js";
 import { MAIN_CALENDAR_ID } from "../connection/owa/owa-requests.js";
-import { SyncEngine, skippedEventsOf } from "../sync/sync-engine.js";
+import { SyncEngine, SyncStatus, skippedEventsOf } from "../sync/sync-engine.js";
 import {
   TimeLimitError,
   createTimeLimitedFetch,
@@ -33,7 +34,8 @@ const SIGN_IN_NOTIFICATION_MESSAGE =
 const INSTALL_REASON = "install";
 const OFFLINE_ERROR_TYPE = "Offline";
 const OFFLINE_ERROR_MESSAGE = "Thunderbird is offline. Cached events stay visible.";
-const CONNECTION_ERROR_TYPE = "ConnectionError";
+const SYNC_STILL_RUNNING_ERROR_TYPE = "SyncStillRunning";
+const SYNC_STILL_RUNNING_ERROR_MESSAGE = "The previous sync has not finished.";
 const OPERATION_TIME_LIMIT_ERROR_TYPE = "OperationTimeLimit";
 const SIGNED_OUT_ERROR_MESSAGE = "Sign in first.";
 
@@ -200,6 +202,11 @@ class SnowbirdController {
     try {
       await this.#prepareEngine();
       const result = await this.#engine.sync();
+      if (result.status === SyncStatus.SKIPPED) {
+        // Nothing was learnt about the sign-in, so its state is left alone.
+        this.#noteConnectionError(SYNC_STILL_RUNNING_ERROR_TYPE, SYNC_STILL_RUNNING_ERROR_MESSAGE);
+        return;
+      }
       hasEngineRun = true;
       this.#connectionError = null;
       if (result.error) {
@@ -211,7 +218,7 @@ class SnowbirdController {
         this.#noteSignInRequired();
       } else if (!hasEngineRun) {
         // The engine records its own failures; this one happened before it ran.
-        this.#noteConnectionError(error.type ?? CONNECTION_ERROR_TYPE, error.message);
+        this.#noteConnectionError(error.type ?? ERROR_TYPE_CONNECTION, error.message);
       }
       throw error;
     } finally {
@@ -257,7 +264,6 @@ class SnowbirdController {
       this.#cache = new ThunderbirdCalendarCache({
         calendarId,
         getUserAddress: () => this.#source.getAccount()?.address ?? null,
-        fetchEvents: (sourceIds) => this.#source.getEvents(MAIN_CALENDAR_ID, sourceIds),
         log,
       });
       this.#engine = new SyncEngine({
@@ -278,7 +284,8 @@ class SnowbirdController {
     if (!navigator.onLine) {
       throw new Error(OFFLINE_ERROR_MESSAGE);
     }
-    await this.#source.listCalendars();
+    // Reading the first page proves events can really be fetched.
+    await this.#source.listChanges(MAIN_CALENDAR_ID, null);
     await this.#prepareEngine();
     await this.#cache.clear();
     await this.#sync();

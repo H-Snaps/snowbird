@@ -198,7 +198,13 @@ export class OwaClient {
    */
   async assertReachable(signal) {
     try {
-      await this.#fetch(this.#baseUrl, { method: "HEAD", credentials: "omit", signal });
+      // Redirects aren't followed: any answer at all shows the host is there.
+      await this.#fetch(this.#baseUrl, {
+        method: "HEAD",
+        credentials: "omit",
+        redirect: "manual",
+        signal,
+      });
     } catch (error) {
       if (signal?.aborted) {
         throw signal.reason;

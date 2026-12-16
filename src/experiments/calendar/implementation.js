@@ -21,6 +21,7 @@ const LOCAL_CALENDAR_URI = "moz-storage-calendar://";
 const SOURCE_ID_PROPERTY = "X-SNOWBIRD-SOURCE-ID";
 const LAST_MODIFIED_PROPERTY = "X-SNOWBIRD-LAST-MODIFIED";
 const NO_ITEM_LIMIT = 0;
+const LOG_PREFIX = "Snowbird:";
 
 function findCalendar(calendarId) {
   // Listing the calendars first makes the manager load them from the
@@ -63,6 +64,9 @@ function parseItems(iCalendarText) {
 async function upsertItem(calendar, item) {
   const storedItem = await calendar.getItem(item.id);
   if (storedItem) {
+    // Unlike adding, modifying doesn't give the new item its calendar, and
+    // the views ignore a changed item that has none.
+    item.calendar = calendar;
     await calendar.modifyItem(item, storedItem);
   } else {
     await calendar.addItem(item);
@@ -124,21 +128,27 @@ var snowbirdCalendar = class extends ExtensionCommon.ExtensionAPI {
 
         async applyChanges(calendarId, { upsertICalendarTexts, deleteItemIds }) {
           const calendar = requireCalendar(calendarId);
-          let unreadableTextCount = 0;
+          let unstoredEventCount = 0;
           await writeToReadOnlyCalendar(calendar, async () => {
             for (const iCalendarText of upsertICalendarTexts) {
-              const items = parseItems(iCalendarText);
-              // The parser logs a text it can't read instead of throwing.
-              unreadableTextCount += items.length === 0 ? 1 : 0;
-              for (const item of items) {
-                await upsertItem(calendar, item);
+              // One event Thunderbird can't read or store must not stop the
+              // rest. The parser logs an unreadable text instead of throwing.
+              try {
+                const items = parseItems(iCalendarText);
+                unstoredEventCount += items.length === 0 ? 1 : 0;
+                for (const item of items) {
+                  await upsertItem(calendar, item);
+                }
+              } catch (error) {
+                unstoredEventCount += 1;
+                console.warn(`${LOG_PREFIX} An event could not be stored: ${error.message}`);
               }
             }
             for (const itemId of deleteItemIds) {
               await deleteItem(calendar, itemId);
             }
           });
-          return { unreadableTextCount };
+          return { unstoredEventCount };
         },
       },
     };

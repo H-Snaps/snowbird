@@ -312,6 +312,28 @@ describe("items that share a UID", () => {
     assert.equal(plan.hiddenEvents[0].event, olderEvent);
   });
 
+  it("lists a displayed item once when it and a newer clashing event arrive together", () => {
+    const displayedItems = [item("uid-1", "item-1", "2026-11-01T10:00:00Z")];
+    const updatedEvent = item("uid-1", "item-1", "2026-11-02T10:00:00Z");
+    const newerEvent = item("uid-1", "item-2", "2026-11-03T10:00:00Z");
+
+    // A newest-first listing delivers the newer event first.
+    const plan = planStoring([newerEvent, updatedEvent], displayedItems, [], ignoreWarnings);
+
+    assert.deepEqual(plan.eventsToDisplay, [newerEvent]);
+    assert.deepEqual(sourceIdsOf(plan.hiddenEvents), ["item-1"]);
+    assert.equal(plan.hiddenEvents[0].event, updatedEvent);
+  });
+
+  it("treats an item with no modification time as the oldest", () => {
+    const datedEvent = item("uid-1", "item-2", "1999-01-01T00:00:00Z");
+    const displayedItems = [item("uid-1", "item-1", null)];
+
+    const plan = planStoring([datedEvent], displayedItems, [], ignoreWarnings);
+
+    assert.deepEqual(plan.eventsToDisplay, [datedEvent]);
+  });
+
   it("shows the newest hidden item straight away when the displayed one is deleted", () => {
     const displayedItems = [item("uid-1", "item-3", "2026-11-03T10:00:00Z")];
     const hiddenEvents = [

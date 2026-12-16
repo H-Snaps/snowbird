@@ -52,6 +52,9 @@ Base: `https://raw.githubusercontent.com/thunderbird/thunderbird-desktop/THUNDER
 - `calendar/base/src/CalEvent.sys.mjs`
 - `calendar/base/src/CalItemBase.sys.mjs`
 - `calendar/base/src/CalICSService.sys.mjs`
+- `calendar/base/src/CalAlarmService.sys.mjs`
+- `calendar/base/content/widgets/calendar-filter.js`
+- `calendar/base/modules/utils/calDataUtils.sys.mjs`
 - `calendar/base/src/CalTimezoneService.sys.mjs`
 - `calendar/base/src/moz.build`
 - `calendar/base/modules/Ical.sys.mjs` (also run under Node, outside the
@@ -120,6 +123,9 @@ source" below.
   and `BYMONTHDAY=-1` as intended. The npm release of ical.js that Snowbird
   bundles for writing does not expand the first form correctly, but Snowbird
   never expands rules itself.
+- The storage calendar's `modifyItem` does not give the new item its
+  calendar, and the calendar views ignore a changed item without one, so the
+  experiment sets it before modifying.
 - The calendar manager loads its calendars from the preferences the first
   time `getCalendars()` is called, synchronously.
 - `extensions.experiments.enabled` is true. A new preference pair,
@@ -149,6 +155,12 @@ Each should be checked against a real recording.
   request, each of its items is asked for alone, so the bad one can be told
   from the rest. Throttling, an expired session and connection failures are
   not treated this way; they fail the sync as before.
+- **Every item refused.** When every item of a batch of several is refused,
+  the fault is taken to be the request or the server, and the sync fails with
+  that error instead of listing each event as failing. The cost: two events
+  that are both bad and alone in one batch fail the sync.
+- **Rebuild.** Before the calendar is emptied, the first page of a first sync
+  is read, to prove events can be fetched.
 - **Sync state and failing events.** The source's sync state moves past a
   failing event at once. The engine keeps the list of failing events itself
   and fetches them again with `getEvents`: at every check until three checks
@@ -214,3 +226,8 @@ open on purpose:
 
 Spec 1.5 then settled the other three: the week start, the item hidden by a UID
 clash, and a "Sign in" click during a silent attempt.
+
+A second independent review, of the whole branch with the spec 1.5 changes in
+focus, was run on 2026-12-16 before the first run in Thunderbird. All of its
+findings were fixed. Its fix for a server that refuses every event carries the
+cost noted under "Every item refused" above.

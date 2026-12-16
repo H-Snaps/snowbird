@@ -10,6 +10,9 @@ start. Snowbird's log lines begin with `Snowbird:`.
 
 ## Before you start
 
+On macOS, `docs/install-on-macos.md` has copy-and-paste steps that do all of
+this in a separate, throwaway profile; use those instead of this section.
+
 1. Build the add-on file:
 
    ```
@@ -66,6 +69,10 @@ still lists it, and disappears once you remove it in Outlook.
 
 Expected: Thunderbird shows the series, with the moved occurrence at its new
 time only and the deleted occurrence missing.
+
+Do this with the Calendar tab open the whole time, without switching views:
+the change must show without a restart. Then rename a single meeting in
+Outlook and check the new title appears the same way.
 
 Repeat with at least one of each: daily, monthly on a date, monthly on the
 31st, monthly on "the last Tuesday", yearly, every two weeks on two days, and

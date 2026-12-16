@@ -5,11 +5,12 @@
 // The developer setting that saves the server's responses, sanitised, into a
 // folder inside the downloads folder. Nothing leaves the computer.
 
+import { MILLISECONDS_PER_MINUTE } from "../connection/clock.js";
 import { ResponseSanitiser } from "../connection/owa/response-sanitiser.js";
 
 const FIXTURE_FOLDER = "snowbird-fixtures";
 const JSON_INDENT = 2;
-const OBJECT_URL_LIFETIME_MS = 60 * 1000;
+const OBJECT_URL_LIFETIME_MS = MILLISECONDS_PER_MINUTE;
 const UNSAFE_FILE_NAME_CHARACTERS = /[^0-9A-Za-z-]/g;
 
 export class FixtureRecorder {

@@ -24,7 +24,11 @@ npm install && npm run package
 ```
 
 Then in Thunderbird: Add-ons and Themes, gear menu, "Install Add-on From
-File", and choose `dist/snowbird-1.0.0.xpi`.
+File", and choose `dist/snowbird-1.0.0.xpi`. A built copy of that file is
+committed, so the first step can be skipped.
+
+To try it on macOS without touching your own profile, follow
+`docs/install-on-macos.md`.
 
 ## Develop
 

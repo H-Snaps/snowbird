@@ -36,7 +36,6 @@ export async function forgetCalendar(calendarId) {
 export class ThunderbirdCalendarCache {
   #calendarId;
   #getUserAddress;
-  #fetchEvents;
   #log;
   // Listing a large calendar is slow, so the listing is kept until a write.
   #displayedItems = null;
@@ -46,14 +45,11 @@ export class ThunderbirdCalendarCache {
    * @param {object} dependencies
    * @param {string} dependencies.calendarId - the Thunderbird calendar's id.
    * @param {() => string|null} dependencies.getUserAddress
-   * @param {(sourceIds: string[]) => Promise<import("../connection/calendar-source.js").FetchedEvents>} dependencies.fetchEvents -
-   *   fetches events again from the server.
    * @param {{info: Function, warn: Function}} dependencies.log
    */
-  constructor({ calendarId, getUserAddress, fetchEvents, log }) {
+  constructor({ calendarId, getUserAddress, log }) {
     this.#calendarId = calendarId;
     this.#getUserAddress = getUserAddress;
-    this.#fetchEvents = fetchEvents;
     this.#log = log;
   }
 
@@ -75,7 +71,10 @@ export class ThunderbirdCalendarCache {
 
   /**
    * Deletes server items. When a deleted one was displayed and another with
-   * the same UID is hidden, that one is shown straight away in its place.
+   * the same UID is hidden, that one is shown straight away in its place. A
+   * replacement kept without its details is handed back to be fetched.
+   *
+   * @returns {Promise<{sourceIdsToFetch: string[]}>}
    */
   async remove(sourceIds) {
     const plan = planRemoving(
@@ -83,17 +82,18 @@ export class ThunderbirdCalendarCache {
       await this.#getDisplayedItems(),
       await this.#getHiddenEvents(),
     );
-    const replacements = await this.#eventsOf(plan.hiddenEventsToDisplay);
-    // A replacement that could not be fetched stays hidden, without an item.
-    const unavailable = plan.hiddenEventsToDisplay.filter(
-      (hiddenEvent) =>
-        !replacements.some((replacement) => replacement.sourceId === hiddenEvent.sourceId),
+    const replacementsWithDetails = plan.hiddenEventsToDisplay.filter(
+      (hiddenEvent) => hiddenEvent.event !== null,
     );
-    await this.#applyChanges(replacements, [
-      ...plan.itemIdsToDelete,
-      ...unavailable.map((hiddenEvent) => hiddenEvent.id),
-    ]);
-    await this.#saveHiddenEvents([...plan.hiddenEvents, ...unavailable]);
+    const replacementsToFetch = plan.hiddenEventsToDisplay.filter(
+      (hiddenEvent) => hiddenEvent.event === null,
+    );
+    await this.#applyChanges(
+      replacementsWithDetails.map((hiddenEvent) => hiddenEvent.event),
+      [...plan.itemIdsToDelete, ...replacementsToFetch.map((hiddenEvent) => hiddenEvent.id)],
+    );
+    await this.#saveHiddenEvents(plan.hiddenEvents);
+    return { sourceIdsToFetch: replacementsToFetch.map((hiddenEvent) => hiddenEvent.sourceId) };
   }
 
   async getState() {
@@ -139,41 +139,21 @@ export class ThunderbirdCalendarCache {
     }
   }
 
-  /** Uses the details kept with each hidden event, fetching those without any. */
-  async #eventsOf(hiddenEvents) {
-    const keptEvents = hiddenEvents
-      .map((hiddenEvent) => hiddenEvent.event)
-      .filter((event) => event !== null);
-    const sourceIdsToFetch = hiddenEvents
-      .filter((hiddenEvent) => hiddenEvent.event === null)
-      .map((hiddenEvent) => hiddenEvent.sourceId);
-    if (sourceIdsToFetch.length === 0) {
-      return keptEvents;
-    }
-    try {
-      const fetched = await this.#fetchEvents(sourceIdsToFetch);
-      return [...keptEvents, ...fetched.events];
-    } catch (error) {
-      this.#log.warn(`Could not fetch an event to show in a deleted one's place: ${error.message}`);
-      return keptEvents;
-    }
-  }
-
   async #applyChanges(eventsToDisplay, itemIdsToDelete) {
     if (eventsToDisplay.length === 0 && itemIdsToDelete.length === 0) {
       return;
     }
     const userAddress = this.#getUserAddress();
     this.#displayedItems = null;
-    const { unreadableTextCount } = await browser.snowbirdCalendar.applyChanges(this.#calendarId, {
+    const { unstoredEventCount } = await browser.snowbirdCalendar.applyChanges(this.#calendarId, {
       upsertICalendarTexts: eventsToDisplay.map((event) =>
         convertEventToICalendar(event, { userAddress }),
       ),
       deleteItemIds: itemIdsToDelete,
     });
-    if (unreadableTextCount > 0) {
+    if (unstoredEventCount > 0) {
       this.#log.warn(
-        `Thunderbird could not read ${unreadableTextCount} event(s); they are not shown`,
+        `Thunderbird could not store ${unstoredEventCount} event(s); they are not shown`,
       );
     }
   }

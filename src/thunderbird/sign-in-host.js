@@ -58,8 +58,11 @@ export class ThunderbirdSignInHost {
 
   async openSignInPage(url, { interactive, timeLimitMs, watch, signal }) {
     const cookieStoreId = await ensureContainerCookieStoreId();
+    // A cancellation that came during the lookup would otherwise go unheard.
+    signal.throwIfAborted();
     let signInWindowId = null;
     let signInTabId = null;
+    let hasEnded = false;
     let finish;
     const outcome = new Promise((resolve, reject) => {
       finish = { succeed: resolve, fail: reject };
@@ -146,6 +149,11 @@ export class ThunderbirdSignInHost {
         ...(interactive ? INTERACTIVE_WINDOW_SIZE : SILENT_WINDOW_OPTIONS),
       });
       signInWindowId = signInWindow.id;
+      if (hasEnded) {
+        // The sign-in ended while the window was still opening.
+        await this.#closeWindow(signInWindowId);
+        return;
+      }
       const [signInTab] = await browser.tabs.query({ windowId: signInWindowId });
       signInTabId = signInTab?.id ?? null;
     };
@@ -153,6 +161,7 @@ export class ThunderbirdSignInHost {
       // Racing means the time limit also covers a window that never opens.
       await Promise.race([outcome, openWindow().then(() => outcome)]);
     } finally {
+      hasEnded = true;
       clearTimeout(timeLimitTimer);
       browser.webRequest.onSendHeaders.removeListener(onSendHeaders);
       browser.webRequest.onBeforeRequest.removeListener(onBeforeRequest);

@@ -20,6 +20,7 @@ const ERROR_SYMBOL = "⚠";
 const UNKNOWN_TITLE_TEXT = "(title not known)";
 const MESSAGE_PREFIX_PROBLEM = "⚠ Problem: ";
 const MESSAGE_PREFIX_DONE = "✓ ";
+const RELOAD_HINT = "Reload this page in a moment.";
 
 // Each state has its own symbol and its own wording.
 const SIGN_IN_STATE_DISPLAY = {
@@ -97,28 +98,42 @@ function showStatus(status) {
  * @param {string} command - a Command value.
  * @param {object} [details] - more fields for the message.
  * @param {string} [doneText] - shown when the command succeeds.
+ * @returns {Promise<boolean>} whether the command succeeded.
  */
 async function send(command, details = {}, doneText = "") {
   showMessage("");
-  const reply = await browser.runtime.sendMessage({ command, ...details });
+  let reply;
+  try {
+    reply = await browser.runtime.sendMessage({ command, ...details });
+  } catch (error) {
+    // The background script may not have started yet.
+    showMessage(`${MESSAGE_PREFIX_PROBLEM}${error.message} ${RELOAD_HINT}`);
+    return false;
+  }
   showStatus(reply.status);
   if (reply.errorMessage) {
     showMessage(`${MESSAGE_PREFIX_PROBLEM}${reply.errorMessage}`);
-  } else if (doneText) {
+    return false;
+  }
+  if (doneText) {
     showMessage(`${MESSAGE_PREFIX_DONE}${doneText}`);
   }
+  return true;
 }
 
-function saveOptions(submitEvent) {
+async function saveOptions(submitEvent) {
   submitEvent.preventDefault();
   const userSettings = {
     baseUrl: element("base-url").value,
     checkIntervalMinutes: Number(element("check-interval").value),
     saveSanitisedResponses: element("save-sanitised-responses").checked,
   };
-  // Lets the saved, normalised values replace what was typed.
-  isFormFilled = false;
-  send(Command.SAVE_SETTINGS, { settings: userSettings }, "Options saved.");
+  const isSaved = await send(Command.SAVE_SETTINGS, { settings: userSettings }, "Options saved.");
+  if (isSaved) {
+    // Shows the saved, normalised values. After a refusal the typing stays.
+    isFormFilled = false;
+    await send(Command.GET_STATUS, {}, "Options saved.");
+  }
 }
 
 element("check-interval").min = MINIMUM_CHECK_INTERVAL_MINUTES;

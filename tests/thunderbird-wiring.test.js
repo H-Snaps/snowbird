@@ -181,6 +181,36 @@ describe("background script", () => {
     assert.equal(onlyCalendar().itemsById.size, EVENT_COUNT);
   });
 
+  it("shows a replacement at the next check when fetching it failed at first", async () => {
+    const sharedUidItem = (itemId, minutes) => ({
+      ItemId: { Id: itemId },
+      UID: "uid-retried",
+      Subject: `Subject of ${itemId}`,
+      Start: "2026-11-05T14:00:00Z",
+      End: "2026-11-05T15:00:00Z",
+      LastModifiedTime: minutesAfterStart(minutes),
+      StartTimeZone: { Id: "UTC" },
+    });
+    const displayedSourceId = () => onlyCalendar().itemsById.get("uid-retried")?.sourceId;
+    server.putItem(sharedUidItem("item-kept", 210));
+    await thunderbird.sendCommand("syncNow");
+    server.putItem(sharedUidItem("item-newer", 211));
+    await thunderbird.sendCommand("syncNow");
+
+    server.removeItem("item-newer");
+    server.failingItemIds.add("item-kept");
+    await thunderbird.sendCommand("syncNow");
+    assert.equal(displayedSourceId(), undefined);
+
+    server.failingItemIds.clear();
+    await thunderbird.sendCommand("syncNow");
+    assert.equal(displayedSourceId(), "item-kept");
+
+    server.removeItem("item-kept");
+    await thunderbird.sendCommand("syncNow");
+    assert.equal(onlyCalendar().itemsById.size, EVENT_COUNT);
+  });
+
   it("reports a skipped event with its title after three failed checks", async () => {
     server.putSimpleEvent("item-1", minutesAfterStart(300), "Changed and unreadable");
     server.failingItemIds.add("item-1");
@@ -194,6 +224,19 @@ describe("background script", () => {
     assert.equal(replyAfterThreeFailures.errorMessage, undefined);
 
     server.failingItemIds.clear();
+  });
+
+  it("does not empty the calendar when a rebuild finds events can't be fetched", async () => {
+    const allSourceIds = [...onlyCalendar().itemsById.values()].map(
+      (storedItem) => storedItem.sourceId,
+    );
+    allSourceIds.forEach((sourceId) => server.failingItemIds.add(sourceId));
+
+    const reply = await thunderbird.sendCommand("rebuildCalendar");
+    server.failingItemIds.clear();
+
+    assert.ok(reply.errorMessage);
+    assert.equal(onlyCalendar().itemsById.size, EVENT_COUNT);
   });
 
   it("does not empty the calendar when a rebuild cannot reach the server", async () => {

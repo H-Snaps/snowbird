@@ -38,7 +38,8 @@ import {
  * @typedef {object} EventCache
  * @property {() => Promise<CachedEventSummary[]>} getAll
  * @property {(events: import("../connection/calendar-source.js").CalendarEvent[]) => Promise<void>} put
- * @property {(sourceIds: string[]) => Promise<void>} remove
+ * @property {(sourceIds: string[]) => Promise<void|{sourceIdsToFetch: string[]}>} remove -
+ *   may name events the cache now needs fetched, by `sourceId`.
  * @property {() => Promise<EngineState|null>} getState
  * @property {(state: EngineState) => Promise<void>} setState
  */
@@ -179,13 +180,17 @@ export class SyncEngine {
     // Events already tried in this check, so each counts once per check.
     const triedSourceIds = new Set();
     await this.#collectChanges(state, triedSourceIds, signal);
-    await this.#retryFailingEvents(state, triedSourceIds, signal);
 
     state.isFirstSyncComplete = true;
     // A first sync starts from an empty cache, so it has nothing to delete.
     if (wasFirstSyncComplete && !this.#source.capabilities.reportsDeletions) {
-      await this.#detectDeletions(state, signal);
+      await this.#detectDeletions(state, triedSourceIds, signal);
     }
+    // Retrying comes last and after a save, so trouble with a few events
+    // can't hold back the changes and deletions above.
+    signal.throwIfAborted();
+    await this.#cache.setState(state);
+    await this.#retryFailingEvents(state, triedSourceIds, signal);
     state.lastSuccessfulSyncTime = new Date(this.#clock.now()).toISOString();
     state.lastError = null;
     signal.throwIfAborted();
@@ -201,10 +206,7 @@ export class SyncEngine {
       });
       await this.#storeFetchedEvents(state, changes.changedEvents, signal);
       await this.#noteFailedEvents(state, changes.failedEventIds ?? [], triedSourceIds);
-      if (changes.deletedEventIds?.length > 0) {
-        signal.throwIfAborted();
-        await this.#cache.remove(changes.deletedEventIds);
-      }
+      await this.#removeEvents(state, changes.deletedEventIds ?? [], triedSourceIds, signal);
       state.sourceSyncState = changes.nextSyncState;
       signal.throwIfAborted();
       await this.#cache.setState(state);
@@ -272,6 +274,7 @@ export class SyncEngine {
       return;
     }
     const fetched = await this.#source.getEvents(this.#calendarId, dueSourceIds, { signal });
+    // An event neither fetched nor failed has gone; it leaves the list too.
     const stillFailingSourceIds = new Set(fetched.failedEventIds);
     state.failingEvents = state.failingEvents.filter(
       (failingEvent) =>
@@ -303,7 +306,7 @@ export class SyncEngine {
   }
 
   /** A cached event missing from the source's full listing has been deleted. */
-  async #detectDeletions(state, signal) {
+  async #detectDeletions(state, triedSourceIds, signal) {
     const listing = await this.#source.listAllEventIds(this.#calendarId, { signal });
 
     const listedSourceIds = new Set(listing.eventIds);
@@ -329,10 +332,30 @@ export class SyncEngine {
       this.#log.warn(`Skipping deletions this time: ${reasonToSkip}`);
       return;
     }
-    if (deletedSourceIds.length > 0) {
-      signal.throwIfAborted();
-      await this.#cache.remove(deletedSourceIds);
+    await this.#removeEvents(state, deletedSourceIds, triedSourceIds, signal);
+  }
+
+  /**
+   * Removes events from the cache. The cache may name events it now needs,
+   * such as one that takes a removed event's place; they are fetched at once.
+   */
+  async #removeEvents(state, sourceIds, triedSourceIds, signal) {
+    if (sourceIds.length === 0) {
+      return;
     }
+    signal.throwIfAborted();
+    const removal = await this.#cache.remove(sourceIds);
+    const sourceIdsToFetch = removal?.sourceIdsToFetch ?? [];
+    if (sourceIdsToFetch.length > 0) {
+      await this.#fetchAndStore(state, sourceIdsToFetch, triedSourceIds, signal);
+    }
+  }
+
+  /** Fetches events by id. Ones that fail join the failing list; ones that are gone are dropped. */
+  async #fetchAndStore(state, sourceIds, triedSourceIds, signal) {
+    const fetched = await this.#source.getEvents(this.#calendarId, sourceIds, { signal });
+    await this.#storeFetchedEvents(state, fetched.events, signal);
+    await this.#noteFailedEvents(state, fetched.failedEventIds, triedSourceIds);
   }
 
   /**

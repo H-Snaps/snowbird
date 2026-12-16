@@ -22,8 +22,15 @@
  *   its details are fetched again if it is ever needed.
  */
 
+// An item with no modification time counts as older than any that has one.
+const OLDEST_TIME = Number.NEGATIVE_INFINITY;
+
+function timeOf(lastModified) {
+  return lastModified ? Date.parse(lastModified) : OLDEST_TIME;
+}
+
 function isNewer(firstLastModified, secondLastModified) {
-  return Date.parse(firstLastModified ?? 0) > Date.parse(secondLastModified ?? 0);
+  return timeOf(firstLastModified) > timeOf(secondLastModified);
 }
 
 function newestOf(storedItems) {
@@ -78,7 +85,13 @@ export function planStoring(events, displayedItems, hiddenEvents, warn) {
     }
     warn(`Two server items share the UID of "${event.id}"; showing the most recently modified`);
     if (isNewer(event.lastModified, holder.item.lastModified)) {
-      nextHiddenEvents.push(hiddenEventFrom(holder.item, holder.event));
+      // A displayed item that is also in this batch is placed when its own
+      // turn comes; hiding its old version too would list it twice.
+      const isHolderStillToCome =
+        holder.event === null && incomingSourceIds.has(holder.item.sourceId);
+      if (!isHolderStillToCome) {
+        nextHiddenEvents.push(hiddenEventFrom(holder.item, holder.event));
+      }
       display(event);
     } else {
       nextHiddenEvents.push(hiddenEventFrom(event, event));
@@ -95,7 +108,8 @@ export function planStoring(events, displayedItems, hiddenEvents, warn) {
  * @param {HiddenEvent[]} hiddenEvents
  * @returns {{itemIdsToDelete: string[], hiddenEventsToDisplay: HiddenEvent[],
  *   hiddenEvents: HiddenEvent[]}} the calendar items to delete, the hidden
- *   events that take a deleted item's place, and the new hidden list.
+ *   events that take a deleted item's place (no longer in the hidden list),
+ *   and the new hidden list.
  */
 export function planRemoving(sourceIds, displayedItems, hiddenEvents) {
   const removedSourceIds = new Set(sourceIds);
