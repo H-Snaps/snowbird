@@ -2,7 +2,7 @@
 
 Read-only Microsoft 365 calendar for Thunderbird.
 
-Version 1.2, 2026-12-16.
+Version 1.3, 2026-12-16.
 
 ## 0. Clean-room rules (read first)
 
@@ -433,3 +433,18 @@ the user before switching to a custom provider.
 - Teams join links.
 - Microsoft Graph, EWS, on-premises Exchange and personal accounts.
 - Reminders (handled by the separate Meeting Alerts add-on).
+
+## 9. Clarifications
+
+Answers to the build session's questions on version 1.2.
+
+**Token scope on `outlook.cloud.microsoft`.** Accounts served from
+`outlook.cloud.microsoft` obtain their token with a scope naming
+`https://outlook.office.com/.default`, the same as `outlook.office.com`.
+Capturing the `Authorization` header (section 4.2, second method) doesn't
+depend on the scope, so support both methods anyway.
+
+**Shared UIDs.** It isn't known whether two calendar items can share one UID,
+for example after an invitation to a single occurrence. Key the cache by
+`sourceId`. If two items have the same UID, log it, and keep the most recently
+modified one in the Thunderbird calendar.
