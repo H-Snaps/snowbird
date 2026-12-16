@@ -211,6 +211,20 @@ describe("converting recurrence to iCalendar", () => {
     return recurrenceRuleOf(convertEventToICalendar(event).split("\r\n"));
   }
 
+  it("writes a week start other than Monday as WKST", async () => {
+    const [, weeklyItem] = await loadFixtureItems("get-item-recurrence-patterns.json");
+    Object.assign(weeklyItem.Recurrence.RecurrencePattern, {
+      Interval: 2,
+      DaysOfWeek: "Sunday Monday",
+      FirstDayOfWeek: "Sunday",
+    });
+    weeklyItem.Recurrence.RecurrenceRange = { __type: "NoEndRecurrence:#Exchange" };
+
+    const lines = convertEventToICalendar(convertOwaItem(weeklyItem)).split("\r\n");
+
+    assert.equal(recurrenceRuleOf(lines), "RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU,MO;WKST=SU");
+  });
+
   it("writes day 31 as the last day of the month", async () => {
     assert.equal(await ruleForDayOfMonth(31), "RRULE:FREQ=MONTHLY;BYMONTHDAY=-1");
   });

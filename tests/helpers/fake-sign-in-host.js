@@ -14,6 +14,8 @@ export class FakeSignInHost {
   accessTokenToPresent = null;
   /** How many of the page's requests carry the token. */
   repeatedTokenEventCount = 1;
+  /** When true, a silent attempt waits, as a page needing the user would. */
+  doSilentAttemptsStall = false;
   #server;
 
   /** @param {import("./fake-owa-server.js").FakeOwaServer} server */
@@ -21,8 +23,13 @@ export class FakeSignInHost {
     this.#server = server;
   }
 
-  async openSignInPage(url, { interactive, watch }) {
+  async openSignInPage(url, { interactive, watch, signal }) {
     this.openedPages.push({ url, interactive });
+    if (this.doSilentAttemptsStall && !interactive) {
+      await new Promise((resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    }
     if (!this.hasValidSession && !interactive) {
       throw new Error("The sign-in page waited for the user");
     }

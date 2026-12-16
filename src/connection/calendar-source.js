@@ -89,9 +89,11 @@
  *
  * @typedef {object} SignInHost
  * @property {(url: string, options: {interactive: boolean,
- *   timeLimitMs: number, watch: SignInWatch}) => Promise<void>} openSignInPage -
+ *   timeLimitMs: number, watch: SignInWatch,
+ *   signal: AbortSignal}) => Promise<void>} openSignInPage -
  *   Resolves when `watch` reports success. Rejects if the user closes the
- *   page or the time limit passes.
+ *   page or the time limit passes. When `signal` aborts, closes the page and
+ *   rejects with the signal's reason.
  * @property {() => Promise<void>} clearSession - Removes every cookie the
  *   sign-in page has stored.
  */
@@ -113,6 +115,7 @@
  * @property {"daily"|"weekly"|"monthly"|"yearly"} frequency
  * @property {number} interval
  * @property {string[]} daysOfWeek - "MO", "TU", ...
+ * @property {string} weekStart - "MO", "SU", ...; the first day of the week.
  * @property {number|null} weekOfMonth - 1-4, or -1 for last.
  * @property {number|null} dayOfMonth
  * @property {number|null} monthOfYear
@@ -171,6 +174,7 @@ export const Frequency = Object.freeze({
   YEARLY: "yearly",
 });
 export const LAST_WEEK_OF_MONTH = -1;
+export const DEFAULT_WEEK_START = "MO";
 export const NetworkEventKind = Object.freeze({
   REQUEST_HEADERS: "requestHeaders",
   RESPONSE_BODY: "responseBody",

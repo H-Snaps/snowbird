@@ -101,6 +101,13 @@ function splitIntoBatches(values, batchSize) {
   return batches;
 }
 
+/** Ends a silent sign-in that the user's own sign-in has replaced. */
+class SignInSupersededError extends CalendarSourceError {
+  constructor() {
+    super("SignInSuperseded", "The silent sign-in gave way to the user's sign-in");
+  }
+}
+
 /** @implements {import("../calendar-source.js").CalendarSource} */
 export class OwaCalendarSource {
   capabilities = Object.freeze({ reportsDeletions: false, canWrite: false });
@@ -114,6 +121,8 @@ export class OwaCalendarSource {
   #accessToken = null;
   #account = null;
   #signInInProgress = null;
+  // Set only while a silent sign-in is running.
+  #silentSignInCanceller = null;
   #lastSilentSignInFailureTime = null;
 
   /**
@@ -134,25 +143,61 @@ export class OwaCalendarSource {
   }
 
   async signIn({ interactive }) {
-    // Only one sign-in runs at a time; later callers wait for it.
-    while (this.#signInInProgress) {
+    let ownAttempt = null;
+    if (interactive && this.#silentSignInCanceller !== null) {
+      // The user shouldn't wait for a silent attempt: it is cancelled, and
+      // the sign-in window opens as soon as it has gone.
+      const cancelledAttempt = this.#signInInProgress;
+      this.#silentSignInCanceller.abort(new SignInSupersededError());
+      ownAttempt = this.#startSignIn(
+        true,
+        cancelledAttempt.catch(() => {}),
+      );
+    }
+    // Only one sign-in runs at a time; other callers wait for it.
+    for (;;) {
+      if (this.#signInInProgress === null) {
+        if (!interactive && this.#isSilentSignInOnHold()) {
+          throw new SignInRequiredError("Waiting before the next silent sign-in attempt");
+        }
+        ownAttempt = this.#startSignIn(interactive, Promise.resolve());
+      }
+      const awaitedAttempt = this.#signInInProgress;
       try {
-        await this.#signInInProgress;
+        await awaitedAttempt;
         return;
       } catch (error) {
-        // An interactive caller goes on to try for itself after a failed one.
-        if (!interactive) {
+        // A cancelled silent attempt was replaced by the user's own, which is
+        // waited for next. After another caller's failed attempt, only an
+        // interactive caller goes round again to try for itself.
+        const wasReplaced = error instanceof SignInSupersededError;
+        const mayTryForItself = interactive && awaitedAttempt !== ownAttempt;
+        if (!wasReplaced && !mayTryForItself) {
           throw error;
         }
       }
     }
-    if (!interactive && this.#isSilentSignInOnHold()) {
-      throw new SignInRequiredError("Waiting before the next silent sign-in attempt");
-    }
-    this.#signInInProgress = this.#performSignIn(interactive).finally(() => {
-      this.#signInInProgress = null;
-    });
-    await this.#signInInProgress;
+  }
+
+  /**
+   * Starts a sign-in once `previousAttemptEnded` settles, and records it at once.
+   *
+   * @returns {Promise<void>} the attempt.
+   */
+  #startSignIn(interactive, previousAttemptEnded) {
+    const canceller = new AbortController();
+    const attempt = previousAttemptEnded
+      .then(() => this.#performSignIn(interactive, canceller.signal))
+      .finally(() => {
+        // A cancelled attempt must not clear the record of its replacement.
+        if (this.#signInInProgress === attempt) {
+          this.#signInInProgress = null;
+          this.#silentSignInCanceller = null;
+        }
+      });
+    this.#signInInProgress = attempt;
+    this.#silentSignInCanceller = interactive ? null : canceller;
+    return attempt;
   }
 
   async signOut() {
@@ -425,11 +470,11 @@ export class OwaCalendarSource {
     );
   }
 
-  async #performSignIn(interactive) {
+  async #performSignIn(interactive, signal) {
     if (!interactive) {
       // Without a network the page could never load, and the failure would
       // wrongly look like a sign-in the user has to complete.
-      await this.#client.assertReachable();
+      await this.#client.assertReachable(signal);
     }
     const tokenChecks = new Map();
     let isSignInOpen = true;
@@ -461,9 +506,13 @@ export class OwaCalendarSource {
           ? OwaLimits.INTERACTIVE_SIGN_IN_TIME_LIMIT_MS
           : OwaLimits.SILENT_SIGN_IN_TIME_LIMIT_MS,
         watch,
+        signal,
       });
       this.#lastSilentSignInFailureTime = null;
     } catch (error) {
+      if (signal.aborted) {
+        throw signal.reason;
+      }
       if (!interactive) {
         this.#lastSilentSignInFailureTime = this.#clock.now();
       }

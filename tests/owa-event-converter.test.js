@@ -162,6 +162,7 @@ describe("converting recurrence patterns", () => {
       frequency: "daily",
       interval: 2,
       daysOfWeek: [],
+      weekStart: "MO",
       weekOfMonth: null,
       dayOfMonth: null,
       monthOfYear: null,
@@ -177,6 +178,7 @@ describe("converting recurrence patterns", () => {
       frequency: "weekly",
       interval: 1,
       daysOfWeek: ["MO", "WE"],
+      weekStart: "MO",
       weekOfMonth: null,
       dayOfMonth: null,
       monthOfYear: null,
@@ -192,6 +194,7 @@ describe("converting recurrence patterns", () => {
       frequency: "monthly",
       interval: 1,
       daysOfWeek: [],
+      weekStart: "MO",
       weekOfMonth: null,
       dayOfMonth: 15,
       monthOfYear: null,
@@ -206,6 +209,7 @@ describe("converting recurrence patterns", () => {
       frequency: "monthly",
       interval: 3,
       daysOfWeek: ["TU"],
+      weekStart: "MO",
       weekOfMonth: -1,
       dayOfMonth: null,
       monthOfYear: null,
@@ -220,6 +224,7 @@ describe("converting recurrence patterns", () => {
       frequency: "yearly",
       interval: 1,
       daysOfWeek: [],
+      weekStart: "MO",
       weekOfMonth: null,
       dayOfMonth: 12,
       monthOfYear: 6,
@@ -234,11 +239,22 @@ describe("converting recurrence patterns", () => {
       frequency: "yearly",
       interval: 1,
       daysOfWeek: ["MO", "TU", "WE", "TH", "FR"],
+      weekStart: "MO",
       weekOfMonth: 1,
       dayOfMonth: null,
       monthOfYear: 5,
       ...NO_END,
     });
+  });
+
+  it("takes the week start from FirstDayOfWeek and defaults to Monday", async () => {
+    const [, weeklyItem] = await loadFixtureItems("get-item-recurrence-patterns.json");
+    weeklyItem.Recurrence.RecurrencePattern.FirstDayOfWeek = "Sunday";
+    const weekStartOf = (owaItem) => convertOwaItem(owaItem).recurrence.weekStart;
+
+    assert.equal(weekStartOf(weeklyItem), "SU");
+    delete weeklyItem.Recurrence.RecurrencePattern.FirstDayOfWeek;
+    assert.equal(weekStartOf(weeklyItem), "MO");
   });
 
   it("treats an unknown pattern as a single event and warns", () => {

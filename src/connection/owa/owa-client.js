@@ -200,6 +200,9 @@ export class OwaClient {
     try {
       await this.#fetch(this.#baseUrl, { method: "HEAD", credentials: "omit", signal });
     } catch (error) {
+      if (signal?.aborted) {
+        throw signal.reason;
+      }
       throw new CalendarSourceError(ERROR_TYPE_CONNECTION, "The Outlook server can't be reached", {
         cause: error,
       });

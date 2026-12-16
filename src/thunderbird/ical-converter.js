@@ -233,6 +233,8 @@ function recurrenceRule(event) {
   const ruleParts = {
     freq: recurrence.frequency.toUpperCase(),
     interval: recurrence.interval,
+    // The library leaves out a Monday week start, which is iCalendar's default.
+    wkst: recurrence.weekStart,
     ...daysOfWeekParts(recurrence),
     ...(recurrence.dayOfMonth === null ? {} : dayOfMonthParts(recurrence.dayOfMonth)),
   };

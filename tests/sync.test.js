@@ -631,6 +631,44 @@ describe("expired session", () => {
     await syncSuccessfully(engine);
   });
 
+  it("cancels a silent attempt and opens the window at once when the user signs in", async () => {
+    const { server, signInHost, cache, source, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+    signInHost.doSilentAttemptsStall = true;
+
+    // The sync's first call starts a silent sign-in, which stalls.
+    const syncWaitingForSignIn = engine.sync();
+    await settle();
+    await source.signIn({ interactive: true });
+    const syncResult = await syncWaitingForSignIn;
+
+    assert.deepEqual(
+      signInHost.openedPages.map((page) => page.interactive),
+      [false, true],
+    );
+    // The waiting sync carried on with the user's sign-in instead of failing.
+    assert.equal(syncResult.status, SyncStatus.COMPLETED);
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
+  });
+
+  it("does not hold back the next silent attempt after a cancelled one", async () => {
+    const { server, signInHost, source } = createSyncSetup();
+    signInHost.doSilentAttemptsStall = true;
+    const cancelledAttempt = source.signIn({ interactive: false });
+    await settle();
+    await source.signIn({ interactive: true });
+    await cancelledAttempt;
+    signInHost.doSilentAttemptsStall = false;
+    server.expireAllAccessTokens();
+
+    await source.listCalendars();
+
+    assert.deepEqual(
+      signInHost.openedPages.map((page) => page.interactive),
+      [false, true, false],
+    );
+  });
+
   it("runs only one sign-in at a time", async () => {
     const { signInHost, source } = createSyncSetup();
 

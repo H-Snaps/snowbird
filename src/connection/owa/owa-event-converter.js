@@ -9,6 +9,7 @@ import { DateTime, IANAZone } from "../../vendor/luxon.js";
 import { findIana } from "../../vendor/windows-iana.js";
 import {
   AttendeeRole,
+  DEFAULT_WEEK_START,
   EventStatus,
   Frequency,
   isSameAddress,
@@ -223,6 +224,7 @@ function recurrenceOf(owaRecurrence, warn) {
     frequency,
     interval: owaPattern.Interval ?? DEFAULT_INTERVAL,
     daysOfWeek: daysOfWeekOf(owaPattern.DaysOfWeek),
+    weekStart: DAY_CODE_BY_NAME[owaPattern.FirstDayOfWeek] ?? DEFAULT_WEEK_START,
     weekOfMonth: WEEK_OF_MONTH_BY_INDEX_NAME[owaPattern.DayOfWeekIndex] ?? null,
     dayOfMonth: owaPattern.DayOfMonth ?? null,
     monthOfYear: monthOfYearOf(owaPattern.Month),

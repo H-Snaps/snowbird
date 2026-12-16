@@ -56,7 +56,7 @@ export class ThunderbirdSignInHost {
     this.#log = log;
   }
 
-  async openSignInPage(url, { interactive, timeLimitMs, watch }) {
+  async openSignInPage(url, { interactive, timeLimitMs, watch, signal }) {
     const cookieStoreId = await ensureContainerCookieStoreId();
     let signInWindowId = null;
     let signInTabId = null;
@@ -130,6 +130,8 @@ export class ThunderbirdSignInHost {
       ["blocking", "requestBody"],
     );
     browser.windows.onRemoved.addListener(onWindowRemoved);
+    const onCancelled = () => finish.fail(signal.reason);
+    signal.addEventListener("abort", onCancelled, { once: true });
     const timeLimitTimer = setTimeout(
       () => finish.fail(new Error("The sign-in took too long")),
       timeLimitMs,
@@ -155,6 +157,7 @@ export class ThunderbirdSignInHost {
       browser.webRequest.onSendHeaders.removeListener(onSendHeaders);
       browser.webRequest.onBeforeRequest.removeListener(onBeforeRequest);
       browser.windows.onRemoved.removeListener(onWindowRemoved);
+      signal.removeEventListener("abort", onCancelled);
       await this.#closeWindow(signInWindowId);
     }
   }
