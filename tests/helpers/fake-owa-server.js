@@ -34,6 +34,10 @@ export class FakeOwaServer {
   #plannedResponders = [];
   #runningRequestCount = 0;
   highestParallelRequestCount = 0;
+  /** Items whose details the server refuses, one result at a time. */
+  failingItemIds = new Set();
+  /** Items that make any GetItem request containing them fail as a whole. */
+  batchBreakingItemIds = new Set();
   /** False imitates a network outage. */
   isReachable = true;
   /**
@@ -153,8 +157,11 @@ export class FakeOwaServer {
     switch (request.action) {
       case "FindItem":
         return jsonResponse(this.#findItem(request.body));
-      case "GetItem":
-        return jsonResponse(this.#getItem(request.body));
+      case "GetItem": {
+        const responseContent = this.#getItem(request.body);
+        const status = responseContent.Body.ErrorCode ?? HTTP_STATUS_OK;
+        return jsonResponse(responseContent, status);
+      }
       case "GetFolder":
         return jsonResponse(
           resultsBody([successResult({ Folders: [{ DisplayName: "Calendar" }] })]),
@@ -187,16 +194,24 @@ export class FakeOwaServer {
   }
 
   #getItem(body) {
+    const requestedItemIds = body.ItemIds.map((itemId) => itemId.Id);
+    if (requestedItemIds.some((itemId) => this.batchBreakingItemIds.has(itemId))) {
+      return { Body: { ErrorCode: 500, ExceptionName: "InternalServerErrorException" } };
+    }
+    const failure = (responseCode) => ({
+      ResponseClass: "Error",
+      ResponseCode: responseCode,
+      MessageText: `${responseCode}.`,
+    });
     return resultsBody(
-      body.ItemIds.map(({ Id: itemId }) =>
-        this.#itemsById.has(itemId)
+      requestedItemIds.map((itemId) => {
+        if (this.failingItemIds.has(itemId)) {
+          return failure("ErrorInternalServerError");
+        }
+        return this.#itemsById.has(itemId)
           ? successResult({ Items: [this.#itemsById.get(itemId)] })
-          : {
-              ResponseClass: "Error",
-              ResponseCode: "ErrorItemNotFound",
-              MessageText: "Not found.",
-            },
-      ),
+          : failure("ErrorItemNotFound");
+      }),
     );
   }
 }

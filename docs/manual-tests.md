@@ -113,6 +113,8 @@ Expected:
 - A minimised window appears at most every five minutes.
 - Clicking the notification opens the sign-in window; after signing in,
   syncing resumes.
+- Choosing "Sign in" while a minimised window is open closes that window and
+  opens the sign-in window at once.
 
 ## 7. After a restart
 
@@ -127,6 +129,9 @@ minimised sign-in window closes by itself.
 - Try to edit, move and delete an event in the Snowbird calendar. Thunderbird
   should refuse each.
 - Check no event has a reminder.
+- "Skipped events" reads "✓ None". If it ever shows a number, the titles
+  listed are events Snowbird could not fetch; note the Error Console lines
+  beside them.
 - "Sync now" runs a check; "Rebuild calendar" empties and refills the
   calendar.
 - Delete the Snowbird calendar in Thunderbird. Within a minute a new one is

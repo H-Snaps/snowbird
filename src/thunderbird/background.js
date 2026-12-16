@@ -9,14 +9,14 @@ import { SignInRequiredError, isSameAddress } from "../connection/calendar-sourc
 import { MILLISECONDS_PER_MINUTE, systemClock } from "../connection/clock.js";
 import { OwaCalendarSource } from "../connection/owa/owa-calendar-source.js";
 import { MAIN_CALENDAR_ID } from "../connection/owa/owa-requests.js";
-import { SyncEngine } from "../sync/sync-engine.js";
+import { SyncEngine, skippedEventsOf } from "../sync/sync-engine.js";
 import {
   TimeLimitError,
   createTimeLimitedFetch,
   rejectWhenAborted,
   startTimeLimit,
 } from "../sync/time-limits.js";
-import { ThunderbirdCalendarCache, removeSyncState } from "./calendar-cache.js";
+import { ThunderbirdCalendarCache, forgetCalendar } from "./calendar-cache.js";
 import { FixtureRecorder } from "./fixture-recorder.js";
 import { Command, STATUS_CHANGED_EVENT, SignInState } from "./messages.js";
 import { loadSettings, saveSettings, validateUserSettings } from "./settings-store.js";
@@ -245,7 +245,7 @@ class SnowbirdController {
     });
     if (calendarId !== this.#settings.calendarId) {
       if (this.#settings.calendarId !== null) {
-        await removeSyncState(this.#settings.calendarId);
+        await forgetCalendar(this.#settings.calendarId);
       }
       await this.#updateSettings({ calendarId });
       this.#engine = null;
@@ -257,6 +257,7 @@ class SnowbirdController {
       this.#cache = new ThunderbirdCalendarCache({
         calendarId,
         getUserAddress: () => this.#source.getAccount()?.address ?? null,
+        fetchEvents: (sourceIds) => this.#source.getEvents(MAIN_CALENDAR_ID, sourceIds),
         log,
       });
       this.#engine = new SyncEngine({
@@ -360,6 +361,9 @@ class SnowbirdController {
       lastSuccessfulSyncTime: this.#engineState?.lastSuccessfulSyncTime ?? null,
       lastError: this.#connectionError ?? this.#engineState?.lastError ?? null,
       cachedEventCount: this.#cachedEventCount,
+      skippedEventTitles: skippedEventsOf(this.#engineState).map(
+        (skippedEvent) => skippedEvent.title,
+      ),
     };
   }
 

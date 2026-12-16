@@ -17,6 +17,7 @@ const NEVER_TEXT = "Never";
 const NO_ERROR_SYMBOL = "✓";
 const NO_ERROR_TEXT = "None";
 const ERROR_SYMBOL = "⚠";
+const UNKNOWN_TITLE_TEXT = "(title not known)";
 const MESSAGE_PREFIX_PROBLEM = "⚠ Problem: ";
 const MESSAGE_PREFIX_DONE = "✓ ";
 
@@ -45,6 +46,21 @@ function showMessage(text) {
   element("message").hidden = !text;
 }
 
+function showSkippedEvents(skippedEventTitles) {
+  const hasSkippedEvents = skippedEventTitles.length > 0;
+  element("skipped-events-symbol").textContent = hasSkippedEvents ? ERROR_SYMBOL : NO_ERROR_SYMBOL;
+  element("skipped-events-text").textContent = hasSkippedEvents
+    ? String(skippedEventTitles.length)
+    : NO_ERROR_TEXT;
+  element("skipped-event-titles").replaceChildren(
+    ...skippedEventTitles.map((title) => {
+      const listItem = document.createElement("li");
+      listItem.textContent = title ?? UNKNOWN_TITLE_TEXT;
+      return listItem;
+    }),
+  );
+}
+
 function showStatus(status) {
   const signInDisplay = SIGN_IN_STATE_DISPLAY[status.signInState];
   element("sign-in-state-symbol").textContent = signInDisplay.symbol;
@@ -65,6 +81,7 @@ function showStatus(status) {
     ? `${status.lastError.message} (${status.lastError.type}, ${formatTime(status.lastError.time)})`
     : NO_ERROR_TEXT;
   element("cached-event-count").textContent = status.cachedEventCount ?? NOT_AVAILABLE_TEXT;
+  showSkippedEvents(status.skippedEventTitles);
 
   if (!isFormFilled) {
     element("base-url").value = status.baseUrl;

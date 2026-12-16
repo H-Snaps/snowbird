@@ -93,7 +93,7 @@ export class FakeThunderbird {
         Object.entries(values).forEach(([key, value]) =>
           this.storedValues.set(key, structuredClone(value)),
         ),
-      remove: async (key) => this.storedValues.delete(key),
+      remove: async (keys) => [keys].flat().forEach((key) => this.storedValues.delete(key)),
     };
   }
 
@@ -166,6 +166,7 @@ export class FakeThunderbird {
           id,
           sourceId: item.sourceId,
           lastModified: item.lastModified,
+          title: item.title,
         })),
       applyChanges: async (calendarId, { upsertICalendarTexts, deleteItemIds }) => {
         const calendar = requireCalendar(calendarId);
@@ -175,6 +176,7 @@ export class FakeThunderbird {
           );
           calendar.itemsById.set(mainEvent.getFirstPropertyValue("uid"), {
             sourceId: mainEvent.getFirstPropertyValue("x-snowbird-source-id"),
+            title: mainEvent.getFirstPropertyValue("summary"),
             lastModified: mainEvent.getFirstPropertyValue("x-snowbird-last-modified"),
             iCalendarText,
           });

@@ -148,6 +148,54 @@ describe("background script", () => {
     assert.equal(onlyCalendar().itemsById.size, EVENT_COUNT);
   });
 
+  it("shows the other item with the same UID straight away when the displayed one is deleted", async () => {
+    const sharedUidItem = (itemId, minutes) => ({
+      ItemId: { Id: itemId },
+      UID: "uid-shared",
+      Subject: `Subject of ${itemId}`,
+      Start: "2026-11-05T14:00:00Z",
+      End: "2026-11-05T15:00:00Z",
+      LastModifiedTime: minutesAfterStart(minutes),
+      StartTimeZone: { Id: "UTC" },
+    });
+    const displayedSourceId = () => onlyCalendar().itemsById.get("uid-shared")?.sourceId;
+
+    server.putItem(sharedUidItem("item-first", 200));
+    await thunderbird.sendCommand("syncNow");
+    assert.equal(displayedSourceId(), "item-first");
+
+    server.putItem(sharedUidItem("item-second", 201));
+    await thunderbird.sendCommand("syncNow");
+    assert.equal(displayedSourceId(), "item-second");
+    assert.equal(onlyCalendar().itemsById.size, EVENT_COUNT + 1);
+
+    // The first item's details were not kept, so they are fetched again.
+    server.removeItem("item-second");
+    await thunderbird.sendCommand("syncNow");
+    assert.equal(displayedSourceId(), "item-first");
+    assert.equal(onlyCalendar().itemsById.get("uid-shared").title, "Subject of item-first");
+
+    server.removeItem("item-first");
+    await thunderbird.sendCommand("syncNow");
+    assert.equal(displayedSourceId(), undefined);
+    assert.equal(onlyCalendar().itemsById.size, EVENT_COUNT);
+  });
+
+  it("reports a skipped event with its title after three failed checks", async () => {
+    server.putSimpleEvent("item-1", minutesAfterStart(300), "Changed and unreadable");
+    server.failingItemIds.add("item-1");
+
+    await thunderbird.sendCommand("syncNow");
+    const replyAfterOneFailure = await thunderbird.sendCommand("syncNow");
+    const replyAfterThreeFailures = await thunderbird.sendCommand("syncNow");
+
+    assert.deepEqual(replyAfterOneFailure.status.skippedEventTitles, []);
+    assert.deepEqual(replyAfterThreeFailures.status.skippedEventTitles, ["Event item-1"]);
+    assert.equal(replyAfterThreeFailures.errorMessage, undefined);
+
+    server.failingItemIds.clear();
+  });
+
   it("does not empty the calendar when a rebuild cannot reach the server", async () => {
     globalThis.navigator.onLine = false;
 

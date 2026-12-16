@@ -2,37 +2,122 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-// A Thunderbird calendar holds one item per UID. If two server items share a
-// UID, the most recently modified one is kept and the clash is logged.
+// A Thunderbird calendar holds one item per UID. If several server items
+// share a UID, the most recently modified one is displayed and the others
+// are kept hidden, ready to take its place the moment it is deleted.
+
+/**
+ * A stored item, displayed or hidden.
+ *
+ * @typedef {object} StoredItem
+ * @property {string} id - the UID.
+ * @property {string} sourceId
+ * @property {string|null} lastModified
+ * @property {string|null} [title]
+ */
+
+/**
+ * @typedef {StoredItem & {event: import("../connection/calendar-source.js").CalendarEvent|null}} HiddenEvent
+ *   `event` is null for an item that was displayed before it lost its place;
+ *   its details are fetched again if it is ever needed.
+ */
 
 function isNewer(firstLastModified, secondLastModified) {
   return Date.parse(firstLastModified ?? 0) > Date.parse(secondLastModified ?? 0);
 }
 
+function newestOf(storedItems) {
+  return storedItems.reduce((newest, storedItem) =>
+    isNewer(storedItem.lastModified, newest.lastModified) ? storedItem : newest,
+  );
+}
+
+function hiddenEventFrom(storedItem, event) {
+  return {
+    id: storedItem.id,
+    sourceId: storedItem.sourceId,
+    lastModified: storedItem.lastModified ?? null,
+    title: storedItem.title ?? null,
+    event,
+  };
+}
+
 /**
- * @param {import("../connection/calendar-source.js").CalendarEvent[]} events -
- *   the events about to be stored.
- * @param {{id: string, sourceId: string, lastModified: string|null}[]} storedItems -
- *   what the calendar already holds.
+ * Decides which of the events about to be stored are displayed.
+ *
+ * @param {import("../connection/calendar-source.js").CalendarEvent[]} events
+ * @param {StoredItem[]} displayedItems - what the calendar shows now.
+ * @param {HiddenEvent[]} hiddenEvents - what is hidden now.
  * @param {(message: string) => void} warn
- * @returns {import("../connection/calendar-source.js").CalendarEvent[]} the
- *   events to store: at most one per UID, and none that would replace a newer
- *   item with the same UID from another server item.
+ * @returns {{eventsToDisplay: import("../connection/calendar-source.js").CalendarEvent[],
+ *   hiddenEvents: HiddenEvent[]}} at most one event to display per UID, and
+ *   the new hidden list.
  */
-export function withoutUidClashLosers(events, storedItems, warn) {
-  const holderByUid = new Map(storedItems.map((storedItem) => [storedItem.id, storedItem]));
-  const winningEventByUid = new Map();
+export function planStoring(events, displayedItems, hiddenEvents, warn) {
+  const incomingSourceIds = new Set(events.map((event) => event.sourceId));
+  // An event stored again is placed afresh.
+  const nextHiddenEvents = hiddenEvents.filter(
+    (hiddenEvent) => !incomingSourceIds.has(hiddenEvent.sourceId),
+  );
+  // What will be displayed for each UID, with the event when it is in this batch.
+  const holderByUid = new Map(
+    displayedItems.map((displayedItem) => [displayedItem.id, { item: displayedItem, event: null }]),
+  );
+  const eventToDisplayByUid = new Map();
+  const display = (event) => {
+    holderByUid.set(event.id, { item: event, event });
+    eventToDisplayByUid.set(event.id, event);
+  };
+
   for (const event of events) {
     const holder = holderByUid.get(event.id);
-    const isClash = holder !== undefined && holder.sourceId !== event.sourceId;
-    if (isClash) {
-      warn(`Two server items share the UID of "${event.id}"; keeping the most recently modified`);
-    }
-    if (isClash && !isNewer(event.lastModified, holder.lastModified)) {
+    const isClash = holder !== undefined && holder.item.sourceId !== event.sourceId;
+    if (!isClash) {
+      display(event);
       continue;
     }
-    holderByUid.set(event.id, event);
-    winningEventByUid.set(event.id, event);
+    warn(`Two server items share the UID of "${event.id}"; showing the most recently modified`);
+    if (isNewer(event.lastModified, holder.item.lastModified)) {
+      nextHiddenEvents.push(hiddenEventFrom(holder.item, holder.event));
+      display(event);
+    } else {
+      nextHiddenEvents.push(hiddenEventFrom(event, event));
+    }
   }
-  return [...winningEventByUid.values()];
+  return { eventsToDisplay: [...eventToDisplayByUid.values()], hiddenEvents: nextHiddenEvents };
+}
+
+/**
+ * Decides what happens when server items are deleted.
+ *
+ * @param {string[]} sourceIds - the deleted items.
+ * @param {StoredItem[]} displayedItems
+ * @param {HiddenEvent[]} hiddenEvents
+ * @returns {{itemIdsToDelete: string[], hiddenEventsToDisplay: HiddenEvent[],
+ *   hiddenEvents: HiddenEvent[]}} the calendar items to delete, the hidden
+ *   events that take a deleted item's place, and the new hidden list.
+ */
+export function planRemoving(sourceIds, displayedItems, hiddenEvents) {
+  const removedSourceIds = new Set(sourceIds);
+  let nextHiddenEvents = hiddenEvents.filter(
+    (hiddenEvent) => !removedSourceIds.has(hiddenEvent.sourceId),
+  );
+  const itemIdsToDelete = [];
+  const hiddenEventsToDisplay = [];
+  for (const displayedItem of displayedItems) {
+    if (!removedSourceIds.has(displayedItem.sourceId)) {
+      continue;
+    }
+    const hiddenWithSameUid = nextHiddenEvents.filter(
+      (hiddenEvent) => hiddenEvent.id === displayedItem.id,
+    );
+    if (hiddenWithSameUid.length === 0) {
+      itemIdsToDelete.push(displayedItem.id);
+      continue;
+    }
+    const replacement = newestOf(hiddenWithSameUid);
+    hiddenEventsToDisplay.push(replacement);
+    nextHiddenEvents = nextHiddenEvents.filter((hiddenEvent) => hiddenEvent !== replacement);
+  }
+  return { itemIdsToDelete, hiddenEventsToDisplay, hiddenEvents: nextHiddenEvents };
 }

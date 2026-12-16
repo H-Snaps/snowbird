@@ -116,6 +116,7 @@ var snowbirdCalendar = class extends ExtensionCommon.ExtensionAPI {
           );
           return items.map((item) => ({
             id: item.id,
+            title: item.title ?? undefined,
             sourceId: item.getProperty(SOURCE_ID_PROPERTY) ?? undefined,
             lastModified: item.getProperty(LAST_MODIFIED_PROPERTY) ?? undefined,
           }));

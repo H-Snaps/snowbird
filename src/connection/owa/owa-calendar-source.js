@@ -19,6 +19,7 @@ import {
   normaliseBaseUrl,
   responseMessagesOf,
   signInPageUrl,
+  ERROR_TYPE_CONNECTION,
   ERROR_TYPE_INVALID_RESPONSE,
   singleResultOf,
   throwIfErrorMessage,
@@ -54,6 +55,7 @@ export const OwaLimits = Object.freeze({
 const SYNC_STATE_VERSION = 1;
 const SyncPhase = Object.freeze({ FIRST_SYNC: "firstSync", INCREMENTAL: "incremental" });
 const ERROR_TYPE_ITEM_NOT_FOUND = "ErrorItemNotFound";
+const SINGLE_ITEM_BATCH_SIZE = 1;
 const DEFAULT_CALENDAR_NAME = "Calendar";
 
 function newFirstSyncState() {
@@ -91,6 +93,50 @@ function laterOf(firstTimeText, secondTimeText) {
     return firstTimeText ?? secondTimeText ?? null;
   }
   return isOlder(firstTimeText, secondTimeText) ? secondTimeText : firstTimeText;
+}
+
+/**
+ * @param {object} body - the `Body` of a GetItem response.
+ * @param {number} requestedCount - how many items were asked for.
+ * @returns {object[]} one result per requested item, in the order asked.
+ * @throws {ThrottledError} when any result reports throttling.
+ */
+function readGetItemResults(body, requestedCount) {
+  const results = responseMessagesOf(body);
+  // Throttling may be reported in a single result for the whole request.
+  for (const result of results) {
+    try {
+      throwIfErrorMessage(result);
+    } catch (error) {
+      if (error instanceof ThrottledError) {
+        throw error;
+      }
+    }
+  }
+  if (results.length !== requestedCount) {
+    throw new CalendarSourceError(
+      ERROR_TYPE_INVALID_RESPONSE,
+      `GetItem returned ${results.length} results for ${requestedCount} items`,
+    );
+  }
+  return results;
+}
+
+/**
+ * @param {Error} error
+ * @returns {boolean} whether the server answered and refused this request in
+ *   particular, as opposed to a problem with the session or the connection.
+ */
+function isServerRefusal(error) {
+  const isAboutSessionOrLoad =
+    error instanceof ThrottledError ||
+    error instanceof SessionExpiredError ||
+    error instanceof SignInRequiredError;
+  return (
+    error instanceof CalendarSourceError &&
+    !isAboutSessionOrLoad &&
+    error.type !== ERROR_TYPE_CONNECTION
+  );
 }
 
 function splitIntoBatches(values, batchSize) {
@@ -234,12 +280,19 @@ export class OwaCalendarSource {
       syncState.phase === SyncPhase.FIRST_SYNC
         ? await this.#readFirstSyncPage(calendarId, syncState, signal)
         : await this.#readIncrementalPage(calendarId, syncState, signal);
+    const { events, failedEventIds } = await this.#fetchEvents(page.changedItemIds, signal);
     return {
-      changedEvents: await this.#fetchEvents(page.changedItemIds, signal),
+      changedEvents: events,
+      failedEventIds,
       deletedEventIds: null,
       nextSyncState: JSON.stringify(page.nextSyncState),
       isComplete: page.isComplete,
     };
+  }
+
+  // The calendar id is unused: item ids address events directly.
+  async getEvents(calendarId, sourceIds, { signal } = {}) {
+    return this.#fetchEvents(sourceIds, signal);
   }
 
   async listAllEventIds(calendarId, { signal } = {}) {
@@ -358,54 +411,99 @@ export class OwaCalendarSource {
     };
   }
 
-  /** Fetches full details, including those of each series' changed occurrences. */
+  /**
+   * Fetches full details, including those of each series' changed
+   * occurrences. An event whose details can't be fetched or read is reported
+   * as failed instead of failing the others.
+   *
+   * @returns {Promise<{events: object[], failedEventIds: string[]}>}
+   */
   async #fetchEvents(itemIds, signal) {
-    const owaItems = await this.#getItems(itemIds, signal);
-    const occurrenceItemIds = owaItems.flatMap((owaItem) =>
-      (owaItem.ModifiedOccurrences ?? []).map((occurrence) => occurrence.ItemId.Id),
+    const fetched = await this.#getItems(itemIds, signal);
+    const occurrenceItemIdsOf = (owaItem) =>
+      (owaItem.ModifiedOccurrences ?? []).map((occurrence) => occurrence.ItemId.Id);
+    const fetchedOccurrences = await this.#getItems(
+      fetched.items.flatMap(occurrenceItemIdsOf),
+      signal,
     );
-    const occurrenceItems = await this.#getItems(occurrenceItemIds, signal);
+    const failedOccurrenceItemIds = new Set(fetchedOccurrences.failedItemIds);
     const conversionOptions = {
       userAddress: this.#account?.address ?? null,
-      occurrenceItemsById: new Map(occurrenceItems.map((owaItem) => [owaItem.ItemId.Id, owaItem])),
+      occurrenceItemsById: new Map(
+        fetchedOccurrences.items.map((owaItem) => [owaItem.ItemId.Id, owaItem]),
+      ),
       warn: (message) => this.#log.warn(message),
     };
-    return owaItems
-      .map((owaItem) => convertOwaItem(owaItem, conversionOptions))
-      .filter((event) => {
-        if (event.start === null) {
-          this.#log.warn("Skipping an event that has no usable start");
-        }
-        return event.start !== null;
-      });
-  }
 
-  async #getItems(itemIds, signal) {
-    const batches = splitIntoBatches(itemIds, OwaLimits.GET_ITEM_BATCH_SIZE);
-    const readItems = (body) =>
-      responseMessagesOf(body).flatMap((result) => this.#itemsOfGetItemResult(result));
-    const itemsPerBatch = await Promise.all(
-      batches.map((batchOfIds) =>
-        this.#call(OwaAction.GET_ITEM, buildGetItemBody(batchOfIds), signal, readItems),
-      ),
-    );
-    return itemsPerBatch.flat();
-  }
-
-  /**
-   * An item deleted since it was listed is left out. Any other failure fails
-   * the page, so the item is asked for again rather than silently lost.
-   */
-  #itemsOfGetItemResult(result) {
-    try {
-      throwIfErrorMessage(result);
-    } catch (error) {
-      if (error.type === ERROR_TYPE_ITEM_NOT_FOUND) {
-        return [];
+    const events = [];
+    const failedEventIds = [...fetched.failedItemIds];
+    for (const owaItem of fetched.items) {
+      // A series is only right with all its changed occurrences.
+      const isMissingAnOccurrence = occurrenceItemIdsOf(owaItem).some((occurrenceItemId) =>
+        failedOccurrenceItemIds.has(occurrenceItemId),
+      );
+      const event = isMissingAnOccurrence ? null : this.#convertOrNull(owaItem, conversionOptions);
+      if (event === null) {
+        failedEventIds.push(owaItem.ItemId.Id);
+      } else if (event.start === null) {
+        this.#log.warn("Skipping an event that has no usable start");
+      } else {
+        events.push(event);
       }
-      throw error;
     }
-    return result.Items ?? [];
+    return { events, failedEventIds };
+  }
+
+  #convertOrNull(owaItem, conversionOptions) {
+    try {
+      return convertOwaItem(owaItem, conversionOptions);
+    } catch (error) {
+      this.#log.warn(`An event could not be converted: ${error.message}`);
+      return null;
+    }
+  }
+
+  /** @returns {Promise<{items: object[], failedItemIds: string[]}>} */
+  async #getItems(itemIds, signal, batchSize = OwaLimits.GET_ITEM_BATCH_SIZE) {
+    const batches = splitIntoBatches(itemIds, batchSize);
+    const fetchedPerBatch = await Promise.all(
+      batches.map((batchOfIds) => this.#getItemBatch(batchOfIds, signal)),
+    );
+    return {
+      items: fetchedPerBatch.flatMap((fetched) => fetched.items),
+      failedItemIds: fetchedPerBatch.flatMap((fetched) => fetched.failedItemIds),
+    };
+  }
+
+  async #getItemBatch(batchOfIds, signal) {
+    let results;
+    try {
+      results = await this.#call(OwaAction.GET_ITEM, buildGetItemBody(batchOfIds), signal, (body) =>
+        readGetItemResults(body, batchOfIds.length),
+      );
+    } catch (error) {
+      if (!isServerRefusal(error)) {
+        throw error;
+      }
+      if (batchOfIds.length === SINGLE_ITEM_BATCH_SIZE) {
+        this.#log.warn(`An event could not be fetched: ${error.type}`);
+        return { items: [], failedItemIds: batchOfIds };
+      }
+      // One bad item can fail its whole batch, so each is asked for alone.
+      return this.#getItems(batchOfIds, signal, SINGLE_ITEM_BATCH_SIZE);
+    }
+    const fetched = { items: [], failedItemIds: [] };
+    results.forEach((result, resultIndex) => {
+      const hasFailed = Boolean(result.MessageText);
+      if (!hasFailed) {
+        fetched.items.push(...(result.Items ?? []));
+      } else if (result.ResponseCode !== ERROR_TYPE_ITEM_NOT_FOUND) {
+        // An item deleted since it was listed is simply left out.
+        this.#log.warn(`An event could not be fetched: ${result.ResponseCode}`);
+        fetched.failedItemIds.push(batchOfIds[resultIndex]);
+      }
+    });
+    return fetched;
   }
 
   /**

@@ -11,6 +11,7 @@ export class InMemoryCache {
     return [...this.eventsBySourceId.values()].map((event) => ({
       sourceId: event.sourceId,
       lastModified: event.lastModified,
+      title: event.title,
     }));
   }
 

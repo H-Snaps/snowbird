@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import ICAL from "../src/vendor/ical.js";
 import { convertOwaItem } from "../src/connection/owa/owa-event-converter.js";
 import { convertEventToICalendar } from "../src/thunderbird/ical-converter.js";
-import { withoutUidClashLosers } from "../src/thunderbird/uid-clashes.js";
+import { planRemoving, planStoring } from "../src/thunderbird/uid-clashes.js";
 import { loadFixtureItems } from "./helpers/test-support.js";
 
 const USER_ADDRESS = "una.user@example.com";
@@ -254,51 +254,104 @@ describe("converting recurrence to iCalendar", () => {
 });
 
 describe("items that share a UID", () => {
-  const stored = (id, sourceId, lastModified) => ({ id, sourceId, lastModified });
+  const item = (id, sourceId, lastModified) => ({ id, sourceId, lastModified, title: sourceId });
+  const sourceIdsOf = (items) => items.map((storedItem) => storedItem.sourceId);
+  const ignoreWarnings = () => {};
 
-  it("stores an event normally when its UID is not in use", () => {
-    const events = [stored("uid-1", "item-1", "2026-11-02T10:00:00Z")];
+  it("displays an event normally when its UID is not in use", () => {
+    const events = [item("uid-1", "item-1", "2026-11-02T10:00:00Z")];
 
-    assert.deepEqual(withoutUidClashLosers(events, [], assert.fail), events);
+    const plan = planStoring(events, [], [], assert.fail);
+
+    assert.deepEqual(plan.eventsToDisplay, events);
+    assert.deepEqual(plan.hiddenEvents, []);
   });
 
   it("lets an event replace its own earlier version", () => {
-    const events = [stored("uid-1", "item-1", "2026-11-02T10:00:00Z")];
-    const storedItems = [stored("uid-1", "item-1", "2026-11-01T10:00:00Z")];
+    const events = [item("uid-1", "item-1", "2026-11-02T10:00:00Z")];
+    const displayedItems = [item("uid-1", "item-1", "2026-11-01T10:00:00Z")];
 
-    assert.deepEqual(withoutUidClashLosers(events, storedItems, assert.fail), events);
+    const plan = planStoring(events, displayedItems, [], assert.fail);
+
+    assert.deepEqual(plan.eventsToDisplay, events);
+    assert.deepEqual(plan.hiddenEvents, []);
   });
 
-  it("keeps the stored item when it is newer than a clashing event, and logs it", () => {
+  it("hides an event that is older than the displayed item with its UID, and logs it", () => {
     const warnings = [];
-    const events = [stored("uid-1", "item-2", "2026-11-01T10:00:00Z")];
-    const storedItems = [stored("uid-1", "item-1", "2026-11-02T10:00:00Z")];
+    const olderEvent = item("uid-1", "item-2", "2026-11-01T10:00:00Z");
+    const displayedItems = [item("uid-1", "item-1", "2026-11-02T10:00:00Z")];
 
-    const eventsToStore = withoutUidClashLosers(events, storedItems, (message) =>
-      warnings.push(message),
-    );
+    const plan = planStoring([olderEvent], displayedItems, [], (message) => warnings.push(message));
 
-    assert.deepEqual(eventsToStore, []);
+    assert.deepEqual(plan.eventsToDisplay, []);
+    assert.deepEqual(sourceIdsOf(plan.hiddenEvents), ["item-2"]);
+    assert.equal(plan.hiddenEvents[0].event, olderEvent);
     assert.equal(warnings.length, 1);
   });
 
-  it("replaces the stored item when a clashing event is newer", () => {
-    const events = [stored("uid-1", "item-2", "2026-11-03T10:00:00Z")];
-    const storedItems = [stored("uid-1", "item-1", "2026-11-02T10:00:00Z")];
+  it("displays a newer event and hides the item it replaces", () => {
+    const newerEvent = item("uid-1", "item-2", "2026-11-03T10:00:00Z");
+    const displayedItems = [item("uid-1", "item-1", "2026-11-02T10:00:00Z")];
 
-    assert.deepEqual(
-      withoutUidClashLosers(events, storedItems, () => {}),
-      events,
-    );
+    const plan = planStoring([newerEvent], displayedItems, [], ignoreWarnings);
+
+    assert.deepEqual(plan.eventsToDisplay, [newerEvent]);
+    assert.deepEqual(sourceIdsOf(plan.hiddenEvents), ["item-1"]);
+    // The replaced item's details are not at hand; they are fetched if needed.
+    assert.equal(plan.hiddenEvents[0].event, null);
   });
 
-  it("keeps only the newest of two clashing events in one batch", () => {
-    const newerEvent = stored("uid-1", "item-2", "2026-11-03T10:00:00Z");
-    const events = [stored("uid-1", "item-1", "2026-11-02T10:00:00Z"), newerEvent];
+  it("displays only the newest of two clashing events in one batch and keeps the other", () => {
+    const olderEvent = item("uid-1", "item-1", "2026-11-02T10:00:00Z");
+    const newerEvent = item("uid-1", "item-2", "2026-11-03T10:00:00Z");
 
-    assert.deepEqual(
-      withoutUidClashLosers(events, [], () => {}),
-      [newerEvent],
-    );
+    const plan = planStoring([olderEvent, newerEvent], [], [], ignoreWarnings);
+
+    assert.deepEqual(plan.eventsToDisplay, [newerEvent]);
+    assert.equal(plan.hiddenEvents[0].event, olderEvent);
+  });
+
+  it("shows the newest hidden item straight away when the displayed one is deleted", () => {
+    const displayedItems = [item("uid-1", "item-3", "2026-11-03T10:00:00Z")];
+    const hiddenEvents = [
+      { ...item("uid-1", "item-1", "2026-11-01T10:00:00Z"), event: null },
+      { ...item("uid-1", "item-2", "2026-11-02T10:00:00Z"), event: null },
+    ];
+
+    const plan = planRemoving(["item-3"], displayedItems, hiddenEvents);
+
+    assert.deepEqual(plan.itemIdsToDelete, []);
+    assert.deepEqual(sourceIdsOf(plan.hiddenEventsToDisplay), ["item-2"]);
+    assert.deepEqual(sourceIdsOf(plan.hiddenEvents), ["item-1"]);
+  });
+
+  it("deletes the calendar item when nothing else has its UID", () => {
+    const displayedItems = [item("uid-1", "item-1", "2026-11-03T10:00:00Z")];
+
+    const plan = planRemoving(["item-1"], displayedItems, []);
+
+    assert.deepEqual(plan.itemIdsToDelete, ["uid-1"]);
+    assert.deepEqual(plan.hiddenEventsToDisplay, []);
+  });
+
+  it("forgets a hidden item that is deleted, leaving the displayed one alone", () => {
+    const displayedItems = [item("uid-1", "item-2", "2026-11-03T10:00:00Z")];
+    const hiddenEvents = [{ ...item("uid-1", "item-1", "2026-11-01T10:00:00Z"), event: null }];
+
+    const plan = planRemoving(["item-1"], displayedItems, hiddenEvents);
+
+    assert.deepEqual(plan.itemIdsToDelete, []);
+    assert.deepEqual(plan.hiddenEvents, []);
+  });
+
+  it("does not replace a deleted item with one deleted at the same time", () => {
+    const displayedItems = [item("uid-1", "item-2", "2026-11-03T10:00:00Z")];
+    const hiddenEvents = [{ ...item("uid-1", "item-1", "2026-11-01T10:00:00Z"), event: null }];
+
+    const plan = planRemoving(["item-1", "item-2"], displayedItems, hiddenEvents);
+
+    assert.deepEqual(plan.itemIdsToDelete, ["uid-1"]);
+    assert.deepEqual(plan.hiddenEventsToDisplay, []);
   });
 });

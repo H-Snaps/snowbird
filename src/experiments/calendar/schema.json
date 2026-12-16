@@ -8,6 +8,7 @@
         "type": "object",
         "properties": {
           "id": { "type": "string" },
+          "title": { "type": "string", "optional": true },
           "sourceId": { "type": "string", "optional": true },
           "lastModified": { "type": "string", "optional": true }
         }

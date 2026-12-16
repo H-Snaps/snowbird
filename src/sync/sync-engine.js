@@ -5,6 +5,7 @@
 // The protocol-independent sync engine. It copies one calendar from a
 // CalendarSource into a cache, and never clears the cache on failure.
 
+import { MILLISECONDS_PER_MINUTE } from "../connection/clock.js";
 import {
   DEFAULT_SYNC_TIME_LIMIT_MS,
   SyncTimeLimitError,
@@ -18,6 +19,17 @@ import {
  * @typedef {object} CachedEventSummary
  * @property {string} sourceId
  * @property {string|null} lastModified
+ * @property {string|null} [title]
+ */
+
+/**
+ * An event whose details could not be fetched.
+ *
+ * @typedef {object} FailingEvent
+ * @property {string} sourceId
+ * @property {string|null} title - from the cache, when it holds the event.
+ * @property {number} failedCheckCount - consecutive checks that failed.
+ * @property {number} lastAttemptTime - milliseconds since the epoch.
  */
 
 /**
@@ -39,6 +51,7 @@ import {
  *   deletion would remove, waiting for the next sync to agree.
  * @property {string|null} lastSuccessfulSyncTime - ISO 8601.
  * @property {{type: string, message: string, time: string}|null} lastError
+ * @property {FailingEvent[]} failingEvents
  */
 
 export const SyncStatus = Object.freeze({
@@ -47,6 +60,11 @@ export const SyncStatus = Object.freeze({
   TIMED_OUT: "timedOut",
   SKIPPED: "skipped",
 });
+
+/** After this many consecutive failed checks an event is skipped. */
+export const FAILED_CHECKS_BEFORE_SKIP = 3;
+/** How often a skipped event is tried again. */
+export const SKIPPED_EVENT_RETRY_INTERVAL_MS = 60 * MILLISECONDS_PER_MINUTE;
 
 // Deleting more than this share of the cache needs two syncs that agree.
 const LARGE_DELETION_SHARE = 0.5;
@@ -59,7 +77,20 @@ export function newEngineState() {
     pendingLargeDeletion: null,
     lastSuccessfulSyncTime: null,
     lastError: null,
+    failingEvents: [],
   };
+}
+
+function isSkipped(failingEvent) {
+  return failingEvent.failedCheckCount >= FAILED_CHECKS_BEFORE_SKIP;
+}
+
+/**
+ * @param {EngineState|null} state
+ * @returns {FailingEvent[]} the events the sync has given up on for now.
+ */
+export function skippedEventsOf(state) {
+  return (state?.failingEvents ?? []).filter(isSkipped);
 }
 
 function haveSameMembers(firstValues, secondValues) {
@@ -141,10 +172,14 @@ export class SyncEngine {
 
   /** Every cache write is preceded by a check that the sync is still wanted. */
   async #runSync(progress, signal) {
-    progress.state = (await this.#cache.getState()) ?? progress.state;
+    // A state saved by an earlier version may lack newer fields.
+    progress.state = { ...progress.state, ...(await this.#cache.getState()) };
     const { state } = progress;
     const wasFirstSyncComplete = state.isFirstSyncComplete;
-    await this.#collectChanges(state, signal);
+    // Events already tried in this check, so each counts once per check.
+    const triedSourceIds = new Set();
+    await this.#collectChanges(state, triedSourceIds, signal);
+    await this.#retryFailingEvents(state, triedSourceIds, signal);
 
     state.isFirstSyncComplete = true;
     // A first sync starts from an empty cache, so it has nothing to delete.
@@ -158,17 +193,14 @@ export class SyncEngine {
   }
 
   /** Stores each page and then saves the state, so an interrupted sync resumes. */
-  async #collectChanges(state, signal) {
+  async #collectChanges(state, triedSourceIds, signal) {
     let isComplete = false;
     while (!isComplete) {
       const changes = await this.#source.listChanges(this.#calendarId, state.sourceSyncState, {
         signal,
       });
-      const eventsToStore = await this.#withoutUnchangedEvents(changes.changedEvents);
-      if (eventsToStore.length > 0) {
-        signal.throwIfAborted();
-        await this.#cache.put(eventsToStore);
-      }
+      await this.#storeFetchedEvents(state, changes.changedEvents, signal);
+      await this.#noteFailedEvents(state, changes.failedEventIds ?? [], triedSourceIds);
       if (changes.deletedEventIds?.length > 0) {
         signal.throwIfAborted();
         await this.#cache.remove(changes.deletedEventIds);
@@ -178,6 +210,78 @@ export class SyncEngine {
       await this.#cache.setState(state);
       isComplete = changes.isComplete;
     }
+  }
+
+  /** An event that was fetched is no longer failing, whatever it did before. */
+  async #storeFetchedEvents(state, events, signal) {
+    const fetchedSourceIds = new Set(events.map((event) => event.sourceId));
+    state.failingEvents = state.failingEvents.filter(
+      (failingEvent) => !fetchedSourceIds.has(failingEvent.sourceId),
+    );
+    const eventsToStore = await this.#withoutUnchangedEvents(events);
+    if (eventsToStore.length > 0) {
+      signal.throwIfAborted();
+      await this.#cache.put(eventsToStore);
+    }
+  }
+
+  /** Counts one more failed check for each event, once per check. */
+  async #noteFailedEvents(state, failedSourceIds, triedSourceIds) {
+    const newlyFailedSourceIds = failedSourceIds.filter(
+      (sourceId) => !triedSourceIds.has(sourceId),
+    );
+    if (newlyFailedSourceIds.length === 0) {
+      return;
+    }
+    const cachedTitleBySourceId = new Map(
+      (await this.#cache.getAll()).map((summary) => [summary.sourceId, summary.title ?? null]),
+    );
+    const failingEventBySourceId = new Map(
+      state.failingEvents.map((failingEvent) => [failingEvent.sourceId, failingEvent]),
+    );
+    for (const sourceId of newlyFailedSourceIds) {
+      triedSourceIds.add(sourceId);
+      const failingEvent = failingEventBySourceId.get(sourceId) ?? {
+        sourceId,
+        title: cachedTitleBySourceId.get(sourceId) ?? null,
+        failedCheckCount: 0,
+      };
+      failingEvent.failedCheckCount += 1;
+      failingEvent.lastAttemptTime = this.#clock.now();
+      failingEventBySourceId.set(sourceId, failingEvent);
+      if (failingEvent.failedCheckCount === FAILED_CHECKS_BEFORE_SKIP) {
+        this.#log.warn("Skipping an event after repeated failures; it will be retried hourly");
+      }
+    }
+    state.failingEvents = [...failingEventBySourceId.values()];
+  }
+
+  /**
+   * One bad event never stops a sync: it is tried again at each check, then
+   * skipped and tried hourly. An event that has gone is dropped.
+   */
+  async #retryFailingEvents(state, triedSourceIds, signal) {
+    const now = this.#clock.now();
+    const isDue = (failingEvent) =>
+      !isSkipped(failingEvent) ||
+      now - failingEvent.lastAttemptTime >= SKIPPED_EVENT_RETRY_INTERVAL_MS;
+    const dueSourceIds = state.failingEvents
+      .filter((failingEvent) => !triedSourceIds.has(failingEvent.sourceId) && isDue(failingEvent))
+      .map((failingEvent) => failingEvent.sourceId);
+    if (dueSourceIds.length === 0) {
+      return;
+    }
+    const fetched = await this.#source.getEvents(this.#calendarId, dueSourceIds, { signal });
+    const stillFailingSourceIds = new Set(fetched.failedEventIds);
+    state.failingEvents = state.failingEvents.filter(
+      (failingEvent) =>
+        !dueSourceIds.includes(failingEvent.sourceId) ||
+        stillFailingSourceIds.has(failingEvent.sourceId),
+    );
+    await this.#storeFetchedEvents(state, fetched.events, signal);
+    await this.#noteFailedEvents(state, fetched.failedEventIds, triedSourceIds);
+    signal.throwIfAborted();
+    await this.#cache.setState(state);
   }
 
   /** Sources may report an event again; storing it again would be wasted work. */
@@ -203,6 +307,12 @@ export class SyncEngine {
     const listing = await this.#source.listAllEventIds(this.#calendarId, { signal });
 
     const listedSourceIds = new Set(listing.eventIds);
+    if (listedSourceIds.size >= listing.totalReported) {
+      // A failing event that is no longer listed has been deleted.
+      state.failingEvents = state.failingEvents.filter((failingEvent) =>
+        listedSourceIds.has(failingEvent.sourceId),
+      );
+    }
     const cachedSummaries = await this.#cache.getAll();
     const deletedSourceIds = cachedSummaries
       .map((summary) => summary.sourceId)

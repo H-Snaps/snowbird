@@ -50,11 +50,20 @@
           </dd>
           <dt>Cached events</dt>
           <dd id="cached-event-count"></dd>
+          <dt>Skipped events</dt>
+          <dd class="state">
+            <span id="skipped-events-symbol" class="state-symbol" aria-hidden="true"></span>
+            <span id="skipped-events-text"></span>
+            <ul id="skipped-event-titles"></ul>
+          </dd>
         </dl>
         <div class="buttons">
           <button id="sync-now" type="button">Sync now</button>
           <button id="rebuild-calendar" type="button">Rebuild calendar</button>
         </div>
+        <p class="hint">
+          A skipped event could not be fetched three checks in a row. It is tried again every hour.
+        </p>
         <p class="hint">
           "Rebuild calendar" empties the Thunderbird calendar and fetches everything again. Nothing
           on the server changes.

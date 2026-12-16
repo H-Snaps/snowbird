@@ -66,6 +66,11 @@ dd {
   font-weight: 700;
 }
 
+dd ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1.4em;
+}
+
 .buttons {
   display: flex;
   flex-wrap: wrap;

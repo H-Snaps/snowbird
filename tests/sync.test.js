@@ -13,7 +13,11 @@ import {
   ThrottledError,
 } from "../src/connection/calendar-source.js";
 import { OwaLimits } from "../src/connection/owa/owa-calendar-source.js";
-import { SyncStatus } from "../src/sync/sync-engine.js";
+import {
+  SKIPPED_EVENT_RETRY_INTERVAL_MS,
+  SyncStatus,
+  skippedEventsOf,
+} from "../src/sync/sync-engine.js";
 import {
   DEFAULT_REQUEST_TIME_LIMIT_MS,
   DEFAULT_SYNC_TIME_LIMIT_MS,
@@ -172,29 +176,6 @@ describe("first sync", () => {
 describe("unreliable responses", () => {
   const getItemResult = (fields) => ({ Body: { ResponseMessages: { Items: [fields] } } });
 
-  it("fails the sync on a per-item error and fetches the item next time", async () => {
-    const { server, cache, engine } = createSyncSetup();
-    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
-    server.respondOnce("GetItem", () =>
-      jsonResponse(
-        getItemResult({
-          ResponseClass: "Error",
-          ResponseCode: "ErrorServerBusy",
-          MessageText: "The server is busy.",
-        }),
-      ),
-    );
-
-    const failedResult = await engine.sync();
-
-    assert.equal(failedResult.status, SyncStatus.FAILED);
-    assert.equal(failedResult.error.type, "ErrorServerBusy");
-    assert.equal(cache.sourceIds.length, 0);
-
-    await syncSuccessfully(engine);
-    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT);
-  });
-
   it("leaves out an item deleted between the listing and the fetch", async () => {
     const { server, cache, engine } = createSyncSetup();
     addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
@@ -251,6 +232,106 @@ describe("unreliable responses", () => {
 
     assert.equal(cache.eventsBySourceId.get("item-1").title, "Post-mortem: OverBudgetException");
     assert.equal(server.requestsFor("GetItem").length, 1);
+  });
+});
+
+describe("one failing event", () => {
+  const FAILING_SOURCE_ID = "item-4";
+  const failingEventsOf = async (cache) => (await cache.getState()).failingEvents;
+
+  async function createSetupWithFailingEvent() {
+    const setup = createSyncSetup();
+    addEvents(setup.server, SMALL_CALENDAR_EVENT_COUNT);
+    setup.server.failingItemIds.add(FAILING_SOURCE_ID);
+    await syncSuccessfully(setup.engine);
+    return setup;
+  }
+
+  it("does not stop the rest from syncing", async () => {
+    const { cache } = await createSetupWithFailingEvent();
+
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT - 1);
+    assert.equal(cache.sourceIds.includes(FAILING_SOURCE_ID), false);
+    assert.ok((await cache.getState()).isFirstSyncComplete);
+    assert.deepEqual(
+      (await failingEventsOf(cache)).map((failingEvent) => [
+        failingEvent.sourceId,
+        failingEvent.failedCheckCount,
+      ]),
+      [[FAILING_SOURCE_ID, 1]],
+    );
+  });
+
+  it("is retried at the next check and stored once it succeeds", async () => {
+    const { server, cache, engine } = await createSetupWithFailingEvent();
+    server.failingItemIds.clear();
+
+    await syncSuccessfully(engine);
+
+    assert.ok(cache.sourceIds.includes(FAILING_SOURCE_ID));
+    assert.deepEqual(await failingEventsOf(cache), []);
+  });
+
+  it("is isolated when it makes its whole batch fail", async () => {
+    const { server, cache, engine } = createSyncSetup();
+    addEvents(server, SMALL_CALENDAR_EVENT_COUNT);
+    server.batchBreakingItemIds.add(FAILING_SOURCE_ID);
+
+    await syncSuccessfully(engine);
+
+    assert.equal(cache.sourceIds.length, SMALL_CALENDAR_EVENT_COUNT - 1);
+    assert.deepEqual(
+      (await failingEventsOf(cache)).map((failingEvent) => failingEvent.sourceId),
+      [FAILING_SOURCE_ID],
+    );
+  });
+
+  it("is skipped after three failed checks and then retried hourly", async (testContext) => {
+    useFakeClock(testContext);
+    const { server, cache, engine } = await createSetupWithFailingEvent();
+    const requestsForFailingEvent = () =>
+      server
+        .requestsFor("GetItem")
+        .filter((request) => request.body.ItemIds.some((itemId) => itemId.Id === FAILING_SOURCE_ID))
+        .length;
+
+    await syncSuccessfully(engine);
+    await syncSuccessfully(engine);
+    assert.equal(skippedEventsOf(await cache.getState()).length, 1);
+    const requestCountWhenSkipped = requestsForFailingEvent();
+
+    await syncSuccessfully(engine);
+    assert.equal(requestsForFailingEvent(), requestCountWhenSkipped);
+
+    await advanceClock(SKIPPED_EVENT_RETRY_INTERVAL_MS);
+    await syncSuccessfully(engine);
+    assert.equal(requestsForFailingEvent(), requestCountWhenSkipped + 1);
+
+    server.failingItemIds.clear();
+    await advanceClock(SKIPPED_EVENT_RETRY_INTERVAL_MS);
+    await syncSuccessfully(engine);
+    assert.ok(cache.sourceIds.includes(FAILING_SOURCE_ID));
+    assert.deepEqual(skippedEventsOf(await cache.getState()), []);
+  });
+
+  it("is dropped from the list when it disappears from the listing", async () => {
+    const { server, cache, engine } = await createSetupWithFailingEvent();
+    server.removeItem(FAILING_SOURCE_ID);
+
+    await syncSuccessfully(engine);
+
+    assert.deepEqual(await failingEventsOf(cache), []);
+  });
+
+  it("keeps its cached version and reports its title when a later change fails", async () => {
+    const { server, cache, engine } = await createSyncedSetup(SMALL_CALENDAR_EVENT_COUNT);
+    server.putSimpleEvent(FAILING_SOURCE_ID, minutesAfterStart(100), "Changed title");
+    server.failingItemIds.add(FAILING_SOURCE_ID);
+
+    await syncSuccessfully(engine);
+
+    assert.equal(cache.eventsBySourceId.get(FAILING_SOURCE_ID).title, `Event ${FAILING_SOURCE_ID}`);
+    assert.equal((await failingEventsOf(cache))[0].title, `Event ${FAILING_SOURCE_ID}`);
   });
 });
 

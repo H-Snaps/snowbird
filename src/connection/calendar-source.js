@@ -27,10 +27,20 @@
 /**
  * @typedef {object} ChangeSet
  * @property {CalendarEvent[]} changedEvents
+ * @property {string[]} failedEventIds - `sourceId`s of changed events whose
+ *   details could not be fetched. The sync state moves past them all the
+ *   same; the engine retries them with getEvents.
  * @property {string[]|null} deletedEventIds - `sourceId`s of deleted events,
  *   or null when the source can't report deletions.
  * @property {string} nextSyncState - opaque; pass it to the next call.
  * @property {boolean} isComplete - false when more pages remain.
+ */
+
+/**
+ * @typedef {object} FetchedEvents
+ * @property {CalendarEvent[]} events
+ * @property {string[]} failedEventIds - `sourceId`s that could not be
+ *   fetched. An id in neither list no longer exists.
  */
 
 /**
@@ -58,6 +68,9 @@
  * @property {(options?: CallOptions) => Promise<CalendarSummary[]>} listCalendars
  * @property {(calendarId: string, syncState: string|null,
  *   options?: CallOptions) => Promise<ChangeSet>} listChanges
+ * @property {(calendarId: string, sourceIds: string[],
+ *   options?: CallOptions) => Promise<FetchedEvents>} getEvents - Fetches
+ *   events by `sourceId`, to retry ones that failed earlier.
  * @property {(calendarId: string,
  *   options?: CallOptions) => Promise<EventIdListing>} listAllEventIds
  */

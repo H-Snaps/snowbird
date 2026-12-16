@@ -6,8 +6,9 @@ downloaded or read.
 
 ## Specification version
 
-`snowbird-spec.md` version 1.4, dated 2026-12-16. The section 6.1 check and the
-first round of questions were made against version 1.2.
+`snowbird-spec.md` version 1.5, dated 2026-12-16. The section 6.1 check and the
+first round of questions were made against version 1.2, and the first complete
+build against version 1.4.
 
 ## Questions and answers
 
@@ -28,7 +29,7 @@ in section 9 of the spec and its updated sections 4.2 and 4.3.
 | 10 | May the engine's cache be backed by the Thunderbird calendar itself (items) plus `storage.local` (sync state), rather than a second copy of every event? | User, 2026-12-16: yes. |
 | 11 | Are `windows-iana`, `ical.js` and `luxon` acceptable as vendored libraries? | User, 2026-12-16: yes. |
 | 12 | How should the developer setting write sanitised responses to a local folder? A WebExtension can't write to a chosen folder without the `downloads` permission or privileged code, and 4.2 says to request nothing broader. | User, 2026-12-16: add the `downloads` permission and save into a `snowbird-fixtures` folder inside the downloads folder. |
-| 14 | The shared format has no week start. Exchange's `FirstDayOfWeek` is therefore dropped, and a rule such as "every 2 weeks on Sunday and Monday" can land on the wrong weeks when the mailbox's week starts on Sunday. Should `recurrence` gain a `weekStart` field? | open |
+| 14 | The shared format has no week start. Exchange's `FirstDayOfWeek` is therefore dropped, and a rule such as "every 2 weeks on Sunday and Monday" can land on the wrong weeks when the mailbox's week starts on Sunday. Should `recurrence` gain a `weekStart` field? | Spec 1.5: yes, `weekStart`, from `FirstDayOfWeek`, default `"MO"`, written as `WKST`. |
 | 13 | Should work be committed and pushed to `claude/snowbird-implementation` as it progresses? | User, 2026-12-16: commit as you go. |
 
 ## External sources
@@ -142,8 +143,17 @@ Each should be checked against a real recording.
   `NoEndRecurrence` are assumed as the `RecurrenceRange.__type` names.
 - **GetItem results.** A result with `ResponseCode` `ErrorItemNotFound` is
   left out, as the item was deleted since it was listed. Any other failing
-  result fails the sync, so the item is asked for again next time instead of
-  being lost.
+  result marks that event as failed (spec 1.5, engine rule 6). Results are
+  matched to the requested ids by position.
+- **A batch that fails as a whole.** When the server refuses a whole GetItem
+  request, each of its items is asked for alone, so the bad one can be told
+  from the rest. Throttling, an expired session and connection failures are
+  not treated this way; they fail the sync as before.
+- **Sync state and failing events.** The source's sync state moves past a
+  failing event at once. The engine keeps the list of failing events itself
+  and fetches them again with `getEvents`: at every check until three checks
+  in a row have failed, then hourly.
+- **A series with a failing changed occurrence** counts as failing as a whole.
 - **Listings.** A FindItem result without `RootFolder.TotalItemsInView` is an
   error, so it can never pass for a complete, empty listing.
 - **OverBudgetException** is detected by its name anywhere in a failed
@@ -171,8 +181,13 @@ Each should be checked against a real recording.
 - **Large deletions "agree"** when two consecutive syncs propose exactly the
   same set of events.
 - **`listChanges` and `listAllEventIds`** take an optional `{ signal }`, and
-  the interface gains `getAccount()` and `SignInHost.clearSession()`. These
-  extend the spec's interface; nothing was removed.
+  `listChanges` also returns `failedEventIds`. The interface gains
+  `getAccount()`, `getEvents()`, `SignInHost.clearSession()` and a `signal`
+  option on `openSignInPage`. These extend the spec's interface; nothing was
+  removed.
+- **Hidden events.** An event hidden behind another with the same UID is kept
+  in the add-on's storage. An item that was displayed and then lost its place
+  is kept without its details, which are fetched again if it is needed.
 - **Unchanged events are not stored again.** The engine skips an event whose
   modification time equals the cached one, so the item at the high-water mark
   isn't rewritten every minute.
@@ -192,12 +207,10 @@ An independent review of the whole change set was run on 2026-12-16 under the
 same clean-room rules. Its findings were fixed, except these, which are left
 open on purpose:
 
-- week start of weekly rules (question 14);
-- the losing item of a UID clash is not restored when the winner is deleted,
-  until it is next modified;
 - `RecurrenceId` is preferred over `OriginalStart`, as the spec says; check
   this against the first recording;
 - CLDR's older zone names (such as `Asia/Calcutta`) are passed to Thunderbird
-  as they are; check that Thunderbird knows them;
-- a "Sign in" click made during a silent attempt waits for that attempt (up to
-  45 seconds) before the window appears.
+  as they are; check that Thunderbird knows them.
+
+Spec 1.5 then settled the other three: the week start, the item hidden by a UID
+clash, and a "Sign in" click during a silent attempt.
