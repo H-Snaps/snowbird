@@ -2,7 +2,7 @@
 
 Read-only Microsoft 365 calendar for Thunderbird.
 
-Version 1.4, 2026-12-16.
+Version 1.5, 2026-12-16.
 
 ## 0. Clean-room rules (read first)
 
@@ -131,6 +131,7 @@ All dates are ISO 8601 strings with an offset, plus an IANA time zone name.
     frequency,          // "daily" | "weekly" | "monthly" | "yearly"
     interval,
     daysOfWeek: [],     // "MO", "TU", ...
+    weekStart,          // "MO", "SU", ...; the first day of the week
     weekOfMonth,        // 1-4, or -1 for last
     dayOfMonth, monthOfYear,
     count, until        // at most one is set; `until` is a date
@@ -203,6 +204,9 @@ meanings: FindItem, GetItem, CalendarItem, Recurrence and so on.
     notification starts the sign-in, because notifications can't have
     buttons.
     Keep showing cached events, and keep retrying silently every 5 minutes.
+  - When the user clicks the notification or the settings page's "Sign in"
+    while a silent attempt is running, cancel that attempt and open the
+    sign-in window straight away.
 - Only one sign-in may run at a time. Callers that need a token while one is
   running wait for it.
 - Permissions needed include `webRequest`, `webRequestBlocking`, `cookies`,
@@ -303,6 +307,7 @@ connection.
 | `Recurrence.RecurrencePattern.__type` starting with `Daily`, `Weekly`, `RelativeMonthly` / `AbsoluteMonthly`, `RelativeYearly` / `AbsoluteYearly` | `frequency` |
 | `RecurrencePattern.Interval` | `interval` (default 1; yearly patterns have none) |
 | `RecurrencePattern.DaysOfWeek` | Space-separated English day names, or one of `Day`, `Weekday`, `WeekendDay`. Becomes `daysOfWeek`. |
+| `RecurrencePattern.FirstDayOfWeek` (English day name; documented for weekly patterns in the EWS reference) | `weekStart`. Default `"MO"` when it's missing. Layer 3 writes it as the rule's `WKST`. |
 | `RecurrencePattern.DayOfWeekIndex`: `First` to `Fourth`, `Last` | `weekOfMonth` 1–4, or -1 for `Last` |
 | `DayOfMonth`, `Month` (English month name) | `dayOfMonth`, `monthOfYear` |
 | `RecurrenceRange.NumberOfOccurrences` | `count` |
@@ -340,6 +345,13 @@ For each calendar:
    sync that falls due while one is still running is skipped.
 5. **Failures** never clear the cache. Show the last successful sync time and
    the last error in the settings page.
+6. **One bad event must never stop syncing.** If fetching an event's details
+   fails, sync the rest and retry that event at the next check.
+   - After 3 consecutive failed checks, skip it, so the sync state advances.
+   - Keep a list of skipped events and retry them once an hour. Remove an
+     event from the list when it succeeds or disappears from the listing.
+   - Show the number of skipped events in the settings page, with their
+     titles where known.
 
 The engine works through a cache interface (`getAll`, `put`, `remove`,
 `getState`, `setState`). Tests use an in-memory version, and Layer 3 provides
@@ -466,9 +478,17 @@ depend on the scope, so support both methods anyway.
 **Shared UIDs.** It isn't known whether two calendar items can share one UID,
 for example after an invitation to a single occurrence. Key the cache by
 `sourceId`. If two items have the same UID, log it, and keep the most recently
-modified one in the Thunderbird calendar.
+modified one in the Thunderbird calendar. When that item is deleted, show the
+next most recently modified item with the same UID straight away.
 
 **GetItem batch size.** Use up to 50 item ids per request.
 
 **Sign-out** clears the token and every cookie in the add-on's own cookie
 container, so the next sign-in starts fresh.
+
+### Added in version 1.5
+
+- **Week start:** `weekStart` in the shared format (sections 3 and 4.5).
+- **Per-event failures:** sync engine rule 6 (section 5).
+- **Shared UIDs:** the replacement rule above.
+- **Sign-in during silent renewal:** section 4.2.
