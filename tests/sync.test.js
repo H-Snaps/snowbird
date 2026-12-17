@@ -30,6 +30,7 @@ import {
   createRecordingLog,
   createSyncSetup,
   loadFixture,
+  loadFixtureItems,
   minutesAfterStart,
   settle,
   useFakeClock,
@@ -416,18 +417,26 @@ describe("incremental sync", () => {
     assert.ok(changedTitles.every((title) => title === "Changed event"));
   });
 
-  it("moves the mark forward, so old changes are not read twice", async () => {
+  it("moves the mark forward and does not fetch the item at the mark again", async () => {
     const { server, engine } = await createSyncedSetup(SYNCED_EVENT_COUNT);
     server.putSimpleEvent("item-10", minutesAfterStart(100), "Changed event");
     await syncSuccessfully(engine);
     server.requests.length = 0;
 
     await syncSuccessfully(engine);
+    await syncSuccessfully(engine);
 
-    assert.deepEqual(
-      server.requestsFor("GetItem")[0].body.ItemIds.map((itemId) => itemId.Id),
-      ["item-10"],
-    );
+    assert.equal(server.requestsFor("GetItem").length, 0);
+  });
+
+  it("still fetches another item modified at the very time of the mark", async () => {
+    const { server, cache, engine } = await createSyncedSetup(SYNCED_EVENT_COUNT);
+    await syncSuccessfully(engine);
+    server.putSimpleEvent("item-late", minutesAfterStart(SYNCED_EVENT_COUNT), "Same-second change");
+
+    await syncSuccessfully(engine);
+
+    assert.ok(cache.sourceIds.includes("item-late"));
   });
 
   it("does not store an event again when nothing changed", async () => {
@@ -442,6 +451,64 @@ describe("incremental sync", () => {
     await syncSuccessfully(engine);
 
     assert.equal(storedEventCount, 0);
+  });
+});
+
+describe("a series whose changed occurrence is listed as an item of its own", () => {
+  const SERIES_SOURCE_ID = "item-series";
+  const OCCURRENCE_SOURCE_ID = "item-series-moved";
+
+  async function createSetupWithSeries() {
+    const setup = createSyncSetup();
+    const [seriesItem] = await loadFixtureItems("get-item-series-with-exceptions.json");
+    const [occurrenceItem] = await loadFixtureItems("get-item-changed-occurrence.json");
+    addEvents(setup.server, SMALL_CALENDAR_EVENT_COUNT);
+    setup.server.putItem({ ...seriesItem, LastModifiedTime: minutesAfterStart(20) });
+    setup.server.putItem({ ...occurrenceItem, LastModifiedTime: minutesAfterStart(21) });
+    await syncSuccessfully(setup.engine);
+    return { ...setup, occurrenceItem };
+  }
+
+  it("is stored as one event, with the occurrence inside it", async () => {
+    const { server, cache } = await createSetupWithSeries();
+
+    assert.equal(cache.sourceIds.includes(OCCURRENCE_SOURCE_ID), false);
+    const series = cache.eventsBySourceId.get(SERIES_SOURCE_ID);
+    assert.equal(series.changedOccurrences.length, 1);
+    assert.equal(series.changedOccurrences[0].title, "Weekly catch-up (moved)");
+    // The occurrence's details are fetched once, not again for its series.
+    const fetchCountOfOccurrence = server
+      .requestsFor("GetItem")
+      .flatMap((request) => request.body.ItemIds)
+      .filter((itemId) => itemId.Id === OCCURRENCE_SOURCE_ID).length;
+    assert.equal(fetchCountOfOccurrence, 1);
+  });
+
+  it("is updated when only the occurrence changes", async () => {
+    const { server, cache, engine, occurrenceItem } = await createSetupWithSeries();
+    server.putItem({
+      ...occurrenceItem,
+      Subject: "Weekly catch-up (moved again)",
+      LastModifiedTime: minutesAfterStart(30),
+    });
+
+    await syncSuccessfully(engine);
+
+    const series = cache.eventsBySourceId.get(SERIES_SOURCE_ID);
+    assert.equal(series.changedOccurrences[0].title, "Weekly catch-up (moved again)");
+    assert.equal(cache.sourceIds.includes(OCCURRENCE_SOURCE_ID), false);
+  });
+
+  it("stays when a sync finds nothing new, and goes when the series is deleted", async () => {
+    const { server, cache, engine } = await createSetupWithSeries();
+
+    await syncSuccessfully(engine);
+    assert.ok(cache.sourceIds.includes(SERIES_SOURCE_ID));
+
+    server.removeItem(SERIES_SOURCE_ID);
+    server.removeItem(OCCURRENCE_SOURCE_ID);
+    await syncSuccessfully(engine);
+    assert.equal(cache.sourceIds.includes(SERIES_SOURCE_ID), false);
   });
 });
 

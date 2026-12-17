@@ -52,10 +52,12 @@ export const OwaLimits = Object.freeze({
   SILENT_SIGN_IN_RETRY_INTERVAL_MS: 5 * MILLISECONDS_PER_MINUTE,
 });
 
-const SYNC_STATE_VERSION = 1;
+const SYNC_STATE_VERSION = 2;
 const SyncPhase = Object.freeze({ FIRST_SYNC: "firstSync", INCREMENTAL: "incremental" });
 const ERROR_TYPE_ITEM_NOT_FOUND = "ErrorItemNotFound";
 const SINGLE_ITEM_BATCH_SIZE = 1;
+// The types of items that are one occurrence of a series, not an event.
+const OCCURRENCE_ITEM_TYPES = ["Exception", "Occurrence"];
 const DEFAULT_CALENDAR_NAME = "Calendar";
 
 function newFirstSyncState() {
@@ -64,11 +66,24 @@ function newFirstSyncState() {
     phase: SyncPhase.FIRST_SYNC,
     offset: 0,
     lastSeenModified: null,
+    seriesItemIdByUid: {},
   };
 }
 
-function newIncrementalState(highWaterMark) {
-  return { version: SYNC_STATE_VERSION, phase: SyncPhase.INCREMENTAL, highWaterMark, scan: null };
+/**
+ * @param {string|null} highWaterMark - the newest modification time read.
+ * @param {string[]} itemIdsAtMark - the items read that were modified then.
+ * @param {Object<string, string>} seriesItemIdByUid - each series' item id.
+ */
+function newIncrementalState(highWaterMark, itemIdsAtMark, seriesItemIdByUid) {
+  return {
+    version: SYNC_STATE_VERSION,
+    phase: SyncPhase.INCREMENTAL,
+    highWaterMark,
+    itemIdsAtMark,
+    seriesItemIdByUid,
+    scan: null,
+  };
 }
 
 /** An unreadable or outdated state starts a first sync again. */
@@ -82,6 +97,15 @@ function parseSyncState(syncStateText) {
   } catch {
     return newFirstSyncState();
   }
+}
+
+function isSameTime(firstTimeText, secondTimeText) {
+  return Date.parse(firstTimeText) === Date.parse(secondTimeText);
+}
+
+/** The server lists a series' changed occurrences as items of their own. */
+function isOccurrenceItem(owaItem) {
+  return OCCURRENCE_ITEM_TYPES.includes(owaItem.CalendarItemType);
 }
 
 function isOlder(firstTimeText, secondTimeText) {
@@ -296,19 +320,27 @@ export class OwaCalendarSource {
       syncState.phase === SyncPhase.FIRST_SYNC
         ? await this.#readFirstSyncPage(calendarId, syncState, signal)
         : await this.#readIncrementalPage(calendarId, syncState, signal);
-    const { events, failedEventIds } = await this.#fetchEvents(page.changedItemIds, signal);
+    const fetched = await this.#fetchEvents(
+      page.changedItemIds,
+      page.nextSyncState.seriesItemIdByUid,
+      signal,
+    );
     return {
-      changedEvents: events,
-      failedEventIds,
+      changedEvents: fetched.events,
+      failedEventIds: fetched.failedEventIds,
       deletedEventIds: null,
-      nextSyncState: JSON.stringify(page.nextSyncState),
+      nextSyncState: JSON.stringify({
+        ...page.nextSyncState,
+        seriesItemIdByUid: fetched.seriesItemIdByUid,
+      }),
       isComplete: page.isComplete,
     };
   }
 
   // The calendar id is unused: item ids address events directly.
   async getEvents(calendarId, sourceIds, { signal } = {}) {
-    return this.#fetchEvents(sourceIds, signal);
+    const { events, failedEventIds } = await this.#fetchEvents(sourceIds, {}, signal);
+    return { events, failedEventIds };
   }
 
   async listAllEventIds(calendarId, { signal } = {}) {
@@ -365,7 +397,7 @@ export class OwaCalendarSource {
       changedItemIds: unreadItems.map((item) => item.id),
       isComplete: page.isLastPage,
       nextSyncState: page.isLastPage
-        ? newIncrementalState(lastSeenModified)
+        ? newIncrementalState(lastSeenModified, [], syncState.seriesItemIdByUid)
         : { ...syncState, offset: page.nextOffset, lastSeenModified },
     };
   }
@@ -389,15 +421,36 @@ export class OwaCalendarSource {
     const { highWaterMark } = syncState;
     const isBeforeMark = (item) =>
       highWaterMark !== null && isOlder(item.lastModified, highWaterMark);
+    // The listing can't exclude the mark itself, so the items already read
+    // at that very time are remembered and not fetched again.
+    const itemIdsReadAtMark = new Set(syncState.itemIdsAtMark);
+    const wasReadAtMark = (item) =>
+      highWaterMark !== null &&
+      isSameTime(item.lastModified, highWaterMark) &&
+      itemIdsReadAtMark.has(item.id);
+
     const newestSeen = syncState.scan?.newestSeen ?? page.items[0]?.lastModified ?? null;
+    const itemIdsAtNewest = [
+      ...(syncState.scan?.itemIdsAtNewest ?? []),
+      ...page.items
+        .filter((item) => isSameTime(item.lastModified, newestSeen))
+        .map((item) => item.id),
+    ];
     const isComplete = page.isLastPage || page.items.some(isBeforeMark);
+    const nextMark = laterOf(highWaterMark, newestSeen);
+    const isMarkUnchanged = highWaterMark !== null && isSameTime(nextMark, highWaterMark);
     return {
-      // Items modified exactly at the mark are fetched again, which is harmless.
-      changedItemIds: page.items.filter((item) => !isBeforeMark(item)).map((item) => item.id),
+      changedItemIds: page.items
+        .filter((item) => !isBeforeMark(item) && !wasReadAtMark(item))
+        .map((item) => item.id),
       isComplete,
       nextSyncState: isComplete
-        ? newIncrementalState(laterOf(highWaterMark, newestSeen))
-        : { ...syncState, scan: { offset: page.nextOffset, newestSeen } },
+        ? newIncrementalState(
+            nextMark,
+            isMarkUnchanged ? [...itemIdsReadAtMark, ...itemIdsAtNewest] : itemIdsAtNewest,
+            syncState.seriesItemIdByUid,
+          )
+        : { ...syncState, scan: { offset: page.nextOffset, newestSeen, itemIdsAtNewest } },
     };
   }
 
@@ -431,30 +484,65 @@ export class OwaCalendarSource {
    * occurrences. An event whose details can't be fetched or read is reported
    * as failed instead of failing the others.
    *
-   * @returns {Promise<{events: object[], failedEventIds: string[]}>}
+   * A changed occurrence that the server listed by itself is not an event:
+   * its series is fetched instead, so the series is shown with the change.
+   *
+   * @param {string[]} itemIds
+   * @param {Object<string, string>} seriesItemIdByUid - each known series'
+   *   item id, by UID.
+   * @param {AbortSignal} [signal]
+   * @returns {Promise<{events: object[], failedEventIds: string[],
+   *   seriesItemIdByUid: Object<string, string>}>} with the series found
+   *   added to `seriesItemIdByUid`.
    */
-  async #fetchEvents(itemIds, signal) {
+  async #fetchEvents(itemIds, seriesItemIdByUid, signal) {
     const fetched = await this.#getItems(itemIds, signal);
+    const listedOccurrenceItems = fetched.items.filter(isOccurrenceItem);
+    const eventItems = fetched.items.filter((owaItem) => !isOccurrenceItem(owaItem));
+    const failedEventIds = [...fetched.failedItemIds];
+
+    const knownSeriesItemIdByUid = { ...seriesItemIdByUid };
+    eventItems
+      .filter((owaItem) => owaItem.Recurrence && owaItem.UID)
+      .forEach((owaItem) => {
+        knownSeriesItemIdByUid[owaItem.UID] = owaItem.ItemId.Id;
+      });
+    // A series not yet known is read when its own turn in the listing comes.
+    const fetchedEventItemIds = new Set(eventItems.map((owaItem) => owaItem.ItemId.Id));
+    const seriesItemIdsToFetch = new Set(
+      listedOccurrenceItems
+        .map((owaItem) => knownSeriesItemIdByUid[owaItem.UID])
+        .filter((seriesItemId) => seriesItemId && !fetchedEventItemIds.has(seriesItemId)),
+    );
+    const fetchedSeries = await this.#getItems([...seriesItemIdsToFetch], signal);
+    eventItems.push(...fetchedSeries.items);
+    failedEventIds.push(...fetchedSeries.failedItemIds);
+
     const occurrenceItemIdsOf = (owaItem) =>
       (owaItem.ModifiedOccurrences ?? [])
         .map((occurrence) => occurrence.ItemId?.Id)
         .filter(Boolean);
+    const occurrenceItemsById = new Map(
+      listedOccurrenceItems.map((owaItem) => [owaItem.ItemId.Id, owaItem]),
+    );
     const fetchedOccurrences = await this.#getItems(
-      fetched.items.flatMap(occurrenceItemIdsOf),
+      eventItems
+        .flatMap(occurrenceItemIdsOf)
+        .filter((occurrenceItemId) => !occurrenceItemsById.has(occurrenceItemId)),
       signal,
+    );
+    fetchedOccurrences.items.forEach((owaItem) =>
+      occurrenceItemsById.set(owaItem.ItemId.Id, owaItem),
     );
     const failedOccurrenceItemIds = new Set(fetchedOccurrences.failedItemIds);
     const conversionOptions = {
       userAddress: this.#account?.address ?? null,
-      occurrenceItemsById: new Map(
-        fetchedOccurrences.items.map((owaItem) => [owaItem.ItemId.Id, owaItem]),
-      ),
+      occurrenceItemsById,
       warn: (message) => this.#log.warn(message),
     };
 
     const events = [];
-    const failedEventIds = [...fetched.failedItemIds];
-    for (const owaItem of fetched.items) {
+    for (const owaItem of eventItems) {
       // A series is only right with all its changed occurrences.
       const isMissingAnOccurrence = occurrenceItemIdsOf(owaItem).some((occurrenceItemId) =>
         failedOccurrenceItemIds.has(occurrenceItemId),
@@ -468,7 +556,7 @@ export class OwaCalendarSource {
         events.push(event);
       }
     }
-    return { events, failedEventIds };
+    return { events, failedEventIds, seriesItemIdByUid: knownSeriesItemIdByUid };
   }
 
   #convertOrNull(owaItem, conversionOptions) {

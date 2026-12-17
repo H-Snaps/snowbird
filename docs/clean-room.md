@@ -231,3 +231,48 @@ A second independent review, of the whole branch with the spec 1.5 changes in
 focus, was run on 2026-12-16 before the first run in Thunderbird. All of its
 findings were fixed. Its fix for a server that refuses every event carries the
 cost noted under "Every item refused" above.
+
+## Recordings from a real account
+
+On 2026-12-17 the user supplied 99 responses saved by the developer setting
+during a run of version 1.0.0 in Thunderbird 161 (42 FindItem, 55 GetItem,
+2 GetFolder). They are not in the repository.
+
+### How well they are sanitised
+
+Every name, address, subject, body, location and id had been replaced. These
+real values remain, which is why the recordings are kept out of the
+repository:
+
+- the dates and times of meetings, and when each item was created, changed
+  and answered;
+- recurrence patterns, the number of attendees and their answers;
+- counts (items in the folder, an attachment's size) and the server version;
+- the time zone;
+- in the zip only, macOS metadata files naming the Thunderbird extension
+  instance.
+
+### What they showed
+
+They covered incremental checks only, of four series and their changed
+occurrences. No single event, all-day event, cancelled occurrence or error
+was recorded.
+
+| Point | Finding | Action |
+|---|---|---|
+| Listing | The folder listing includes a series' changed occurrences as items of their own (`CalendarItemType` `Exception`), contrary to spec 4.3. | Such an item is no longer stored as an event; its series is fetched and stored with the change. Each series' item id is kept in the sync state for this. |
+| `MyResponseType` | Not sent, even though asked for. The item's own `ResponseType` carries the user's answer. | Read `MyResponseType`, then `ResponseType`. |
+| Location | Sent as `Location.DisplayName`, not `EnhancedLocation`. | Read either. |
+| `RecurrenceId` and `OriginalStart` | Both present on a changed occurrence and equal in all 757 cases. | No change; the open point from the first review is settled. |
+| `FirstDayOfWeek` | Present on weekly patterns (`Sunday`). | No change. |
+| Dates | `Start` and `End` are UTC with `Z`; range dates are a date followed by an offset or `Z`, such as `2026-01-05+01:00`. | No change. |
+| Free/busy | Sent as `FreeBusyType`. | No change; already read. |
+| Listing fields | `TotalItemsInView`, `IndexedPagingOffset` and `IncludesLastItemInRange` are as the spec says. | No change. |
+| Item at the mark | Every check fetched the newest item again, with all 57 of its changed occurrences. | The items read at the mark are remembered in the sync state and not fetched again. |
+| Unchanged series | A series whose occurrence changed may keep its own modification time. | A series' modification time is now the latest of its own and its occurrences'. |
+
+All 780 recorded items convert, and the resulting iCalendar text parses.
+
+Still unconfirmed by a recording: single and all-day events, cancelled
+occurrences, throttling and expired-session responses, and whether the server
+changes a series' modification time when one occurrence changes.

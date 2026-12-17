@@ -19,6 +19,7 @@ const STRUCTURAL_FIELD_NAMES = new Set([
   "OriginalStart",
   "RecurrenceId",
   "LastModifiedTime",
+  "LastResponseTime",
   "DateTimeCreated",
   "DateTimeStamp",
   "StartDate",

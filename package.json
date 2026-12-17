@@ -1,6 +1,6 @@
 {
   "name": "snowbird",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Read-only Microsoft 365 calendar for Thunderbird",
   "license": "MPL-2.0",
   "private": true,

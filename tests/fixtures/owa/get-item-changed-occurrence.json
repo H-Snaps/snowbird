@@ -54,7 +54,9 @@
               "RecurrenceId": "2026-11-10T10:00:00Z",
               "EnhancedLocation": {
                 "DisplayName": "Room 2.01"
-              }
+              },
+              "CalendarItemType": "Exception",
+              "OriginalStart": "2026-11-10T10:00:00Z"
             }
           ]
         }

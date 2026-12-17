@@ -75,6 +75,16 @@ describe("converting single events", () => {
     assert.equal(events.get("item-cancelled").myResponse, "none");
   });
 
+  it("reads the location from EnhancedLocation or from Location", async () => {
+    const events = await convertFixtureItems("get-item-single-events.json");
+    const located = (locationField) =>
+      convertOwaItem({ ItemId: { Id: "item-1" }, [locationField]: { DisplayName: "Room 1" } });
+
+    assert.equal(events.get("item-meeting").location, "Room 4.12");
+    assert.equal(located("EnhancedLocation").location, "Room 1");
+    assert.equal(located("Location").location, "Room 1");
+  });
+
   it("reports no response when the user's address is unknown", async () => {
     const events = await convertFixtureItems("get-item-single-events.json", { userAddress: null });
 

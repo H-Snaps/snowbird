@@ -50,10 +50,10 @@
                 "Id": "GMT Standard Time",
                 "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
               },
-              "Categories": ["Projects", "Quarterly"],
-              "EnhancedLocation": {
-                "DisplayName": "Room 4.12"
-              },
+              "Categories": [
+                "Projects",
+                "Quarterly"
+              ],
               "Body": {
                 "BodyType": "HTML",
                 "Value": "<html><body><p>Agenda &amp; notes</p></body></html>"
@@ -110,7 +110,13 @@
                   },
                   "ResponseType": "Accept"
                 }
-              ]
+              ],
+              "CalendarItemType": "Single",
+              "Location": {
+                "DisplayName": "Room 4.12",
+                "LocationType": 0,
+                "IdType": 0
+              }
             }
           ]
         },
@@ -154,7 +160,8 @@
                 "Id": "GMT Standard Time",
                 "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
               },
-              "Categories": []
+              "Categories": [],
+              "CalendarItemType": "Single"
             }
           ]
         },
@@ -199,7 +206,8 @@
                 "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
               },
               "Categories": [],
-              "MyResponseType": "NoResponseReceived"
+              "MyResponseType": "NoResponseReceived",
+              "CalendarItemType": "Single"
             }
           ]
         },
@@ -244,7 +252,8 @@
                 "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London"
               },
               "Categories": [],
-              "MyResponseType": "Organizer"
+              "MyResponseType": "Organizer",
+              "CalendarItemType": "Single"
             }
           ]
         },
@@ -289,7 +298,8 @@
                 "Name": "(UTC-05:00) Eastern Time (US & Canada)"
               },
               "Categories": [],
-              "MyResponseType": "Accept"
+              "CalendarItemType": "Single",
+              "ResponseType": "Accept"
             }
           ]
         }

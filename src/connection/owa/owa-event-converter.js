@@ -158,7 +158,9 @@ function attendeesOf(owaAttendees, role) {
  * works the answer out from the organizer and attendees.
  */
 function myResponseOf(owaItem, organizer, attendees, userAddress) {
-  const myResponseType = owaItem.MyResponseType;
+  // The item's own ResponseType is the user's answer; the server has not been
+  // seen to send MyResponseType, even when asked for it.
+  const myResponseType = owaItem.MyResponseType ?? owaItem.ResponseType;
   if (myResponseType === ORGANIZER_RESPONSE_TYPE) {
     return Response.ORGANIZER;
   }
@@ -232,6 +234,20 @@ function recurrenceOf(owaRecurrence, warn) {
   };
 }
 
+/**
+ * @param {(string|null)[]} isoTimes
+ * @returns {string|null} the latest of the times given, or null without any.
+ */
+function latestOf(isoTimes) {
+  return isoTimes
+    .filter(Boolean)
+    .reduce(
+      (latest, isoTime) =>
+        latest === null || Date.parse(isoTime) > Date.parse(latest) ? isoTime : latest,
+      null,
+    );
+}
+
 /** The fields shared by whole events and changed occurrences. */
 function convertCommonFields(owaItem, timeZone, userAddress) {
   const organizer = mailboxOf(owaItem.Organizer);
@@ -244,7 +260,8 @@ function convertCommonFields(owaItem, timeZone, userAddress) {
     id: owaItem.UID ?? owaItem.ItemId.Id,
     sourceId: owaItem.ItemId.Id,
     title: owaItem.Subject ?? "",
-    location: owaItem.EnhancedLocation?.DisplayName ?? "",
+    // The server has been seen to send the location under either name.
+    location: owaItem.EnhancedLocation?.DisplayName ?? owaItem.Location?.DisplayName ?? "",
     descriptionText: owaItem.TextBody?.Value ?? "",
     descriptionHtml: owaItem.Body?.BodyType === HTML_BODY_TYPE ? (owaItem.Body.Value ?? "") : "",
     start: toZonedIso(owaItem.Start, timeZone),
@@ -307,8 +324,14 @@ export function convertOwaItem(
     });
   }
 
+  const commonFields = convertCommonFields(owaItem, timeZone, userAddress);
   return {
-    ...convertCommonFields(owaItem, timeZone, userAddress),
+    ...commonFields,
+    // A series counts as changed whenever one of its occurrences has.
+    lastModified: latestOf([
+      commonFields.lastModified,
+      ...changedOccurrences.map((changedOccurrence) => changedOccurrence.lastModified),
+    ]),
     recurrence: recurrenceOf(owaItem.Recurrence, warn),
     cancelledOccurrences: (owaItem.DeletedOccurrences ?? [])
       .map((deletedOccurrence) => toZonedIso(deletedOccurrence.Start, timeZone))

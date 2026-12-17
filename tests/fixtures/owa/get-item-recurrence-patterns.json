@@ -61,7 +61,8 @@
                   "StartDate": "2026-11-02+00:00",
                   "NumberOfOccurrences": 10
                 }
-              }
+              },
+              "CalendarItemType": "RecurringMaster"
             }
           ]
         },
@@ -118,7 +119,8 @@
                   "StartDate": "2026-11-02+00:00",
                   "EndDate": "2027-03-31+00:00"
                 }
-              }
+              },
+              "CalendarItemType": "RecurringMaster"
             }
           ]
         },
@@ -173,7 +175,8 @@
                   "__type": "NoEndRecurrence:#Exchange",
                   "StartDate": "2026-11-02+00:00"
                 }
-              }
+              },
+              "CalendarItemType": "RecurringMaster"
             }
           ]
         },
@@ -229,7 +232,8 @@
                   "__type": "NoEndRecurrence:#Exchange",
                   "StartDate": "2026-11-02+00:00"
                 }
-              }
+              },
+              "CalendarItemType": "RecurringMaster"
             }
           ]
         },
@@ -284,7 +288,8 @@
                   "__type": "NoEndRecurrence:#Exchange",
                   "StartDate": "2026-11-02+00:00"
                 }
-              }
+              },
+              "CalendarItemType": "RecurringMaster"
             }
           ]
         },
@@ -340,7 +345,8 @@
                   "__type": "NoEndRecurrence:#Exchange",
                   "StartDate": "2026-11-02+00:00"
                 }
-              }
+              },
+              "CalendarItemType": "RecurringMaster"
             }
           ]
         }

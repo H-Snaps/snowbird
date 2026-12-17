@@ -4,15 +4,17 @@ These steps run Thunderbird with a separate, throwaway profile. Your normal
 profile, its accounts and its calendars are not opened or changed, and
 nothing is added to Thunderbird's list of profiles.
 
-They have not been run yet: the add-on was built without access to
-Thunderbird. Thunderbird 161 or later must be installed in `/Applications`.
+Thunderbird 161 or later must be installed in `/Applications`.
+
+To update a test profile that already has Snowbird, install the new file the
+same way (step 3); the calendar is emptied and filled again by itself once.
 
 ## 1. Get the add-on file
 
 From your checkout of the repository:
 
 ```
-git fetch origin claude/snowbird-implementation && git checkout claude/snowbird-implementation && ls -l dist/snowbird-1.0.0.xpi
+git fetch origin claude/snowbird-implementation && git checkout claude/snowbird-implementation && ls -l dist/snowbird-1.0.1.xpi
 ```
 
 To rebuild the file yourself instead of using the committed one:
@@ -38,14 +40,14 @@ no mail account.
 Show the file in Finder, ready to pick:
 
 ```
-open -R dist/snowbird-1.0.0.xpi
+open -R dist/snowbird-1.0.1.xpi
 ```
 
 Then, in the test Thunderbird:
 
 1. Open the menu (≡) and choose "Add-ons and Themes".
 2. Choose the gear button, then "Install Add-on From File…".
-3. Pick `snowbird-1.0.0.xpi` and accept the permissions.
+3. Pick `snowbird-1.0.1.xpi` and accept the permissions.
 
 Snowbird's settings page opens by itself.
 
