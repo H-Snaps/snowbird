@@ -15,8 +15,9 @@ implementation; `docs/clean-room.md` records the sources it was built from.
 Layers 1 and 2 (the OWA connection and the sync engine) are covered by
 automated tests. Version 1.0.0 was run in Thunderbird 161 on macOS on
 2026-12-17 with `docs/manual-tests.md`; everything passed except sign-in
-renewal, which was still to be confirmed. Version 1.0.1 fixes what recordings
-from that run showed and has not itself been run in Thunderbird yet. The test
+renewal, which was still to be confirmed. Version 1.0.2 fixes what recordings
+from that run showed (the location, the user's own answer, and a wasteful
+repeated fetch) and has not itself been run in Thunderbird yet. The test
 fixtures are hand-built; their shapes were checked against those recordings.
 
 ## Install
@@ -26,7 +27,7 @@ npm install && npm run package
 ```
 
 Then in Thunderbird: Add-ons and Themes, gear menu, "Install Add-on From
-File", and choose `dist/snowbird-1.0.1.xpi`. A built copy of that file is
+File", and choose `dist/snowbird-1.0.2.xpi`. A built copy of that file is
 committed, so the first step can be skipped.
 
 To try it on macOS without touching your own profile, follow

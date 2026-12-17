@@ -38,10 +38,6 @@ const SYNC_STILL_RUNNING_ERROR_TYPE = "SyncStillRunning";
 const SYNC_STILL_RUNNING_ERROR_MESSAGE = "The previous sync has not finished.";
 const OPERATION_TIME_LIMIT_ERROR_TYPE = "OperationTimeLimit";
 const SIGNED_OUT_ERROR_MESSAGE = "Sign in first.";
-// Raised whenever an update changes which events are stored, so that a
-// calendar filled by an earlier version is emptied once and filled afresh.
-// Version 2: a series' changed occurrences are no longer stored as events.
-const CACHE_FORMAT_VERSION = 2;
 
 // Logs stay in the local console and never contain tokens.
 const log = {
@@ -250,7 +246,7 @@ class SnowbirdController {
     // events never mix with the earlier account's. The earlier calendar is
     // left for the user to delete.
     const calendarIdToReuse = hasAccountChanged ? null : this.#settings.calendarId;
-    const { calendarId, wasCreated } = await browser.snowbirdCalendar.ensureCalendar({
+    const { calendarId } = await browser.snowbirdCalendar.ensureCalendar({
       calendarId: calendarIdToReuse ?? undefined,
       name: accountAddress ?? FALLBACK_CALENDAR_NAME,
     });
@@ -263,9 +259,6 @@ class SnowbirdController {
     }
     if (accountAddress !== null && accountAddress !== storedAccountAddress) {
       await this.#updateSettings({ accountAddress });
-    }
-    if (wasCreated) {
-      await this.#updateSettings({ cacheFormatVersion: CACHE_FORMAT_VERSION });
     }
     if (this.#engine === null) {
       this.#cache = new ThunderbirdCalendarCache({
@@ -280,10 +273,6 @@ class SnowbirdController {
         clock: systemClock,
         log,
       });
-    }
-    if (this.#settings.cacheFormatVersion !== CACHE_FORMAT_VERSION) {
-      log.info("Refilling the calendar after an update");
-      await this.#clearCalendar();
     }
   }
 
@@ -305,7 +294,6 @@ class SnowbirdController {
     // Reading the first page proves that.
     await this.#source.listChanges(MAIN_CALENDAR_ID, null);
     await this.#cache.clear();
-    await this.#updateSettings({ cacheFormatVersion: CACHE_FORMAT_VERSION });
   }
 
   async #signOut() {

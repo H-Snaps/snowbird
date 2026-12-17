@@ -234,20 +234,6 @@ function recurrenceOf(owaRecurrence, warn) {
   };
 }
 
-/**
- * @param {(string|null)[]} isoTimes
- * @returns {string|null} the latest of the times given, or null without any.
- */
-function latestOf(isoTimes) {
-  return isoTimes
-    .filter(Boolean)
-    .reduce(
-      (latest, isoTime) =>
-        latest === null || Date.parse(isoTime) > Date.parse(latest) ? isoTime : latest,
-      null,
-    );
-}
-
 /** The fields shared by whole events and changed occurrences. */
 function convertCommonFields(owaItem, timeZone, userAddress) {
   const organizer = mailboxOf(owaItem.Organizer);
@@ -324,14 +310,8 @@ export function convertOwaItem(
     });
   }
 
-  const commonFields = convertCommonFields(owaItem, timeZone, userAddress);
   return {
-    ...commonFields,
-    // A series counts as changed whenever one of its occurrences has.
-    lastModified: latestOf([
-      commonFields.lastModified,
-      ...changedOccurrences.map((changedOccurrence) => changedOccurrence.lastModified),
-    ]),
+    ...convertCommonFields(owaItem, timeZone, userAddress),
     recurrence: recurrenceOf(owaItem.Recurrence, warn),
     cancelledOccurrences: (owaItem.DeletedOccurrences ?? [])
       .map((deletedOccurrence) => toZonedIso(deletedOccurrence.Start, timeZone))

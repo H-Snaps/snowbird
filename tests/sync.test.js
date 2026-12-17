@@ -454,7 +454,7 @@ describe("incremental sync", () => {
   });
 });
 
-describe("a series whose changed occurrence is listed as an item of its own", () => {
+describe("a series with a changed occurrence", () => {
   const SERIES_SOURCE_ID = "item-series";
   const OCCURRENCE_SOURCE_ID = "item-series-moved";
 
@@ -464,51 +464,43 @@ describe("a series whose changed occurrence is listed as an item of its own", ()
     const [occurrenceItem] = await loadFixtureItems("get-item-changed-occurrence.json");
     addEvents(setup.server, SMALL_CALENDAR_EVENT_COUNT);
     setup.server.putItem({ ...seriesItem, LastModifiedTime: minutesAfterStart(20) });
-    setup.server.putItem({ ...occurrenceItem, LastModifiedTime: minutesAfterStart(21) });
+    setup.server.putItem(occurrenceItem);
     await syncSuccessfully(setup.engine);
-    return { ...setup, occurrenceItem };
+    return { ...setup, seriesItem, occurrenceItem };
   }
 
   it("is stored as one event, with the occurrence inside it", async () => {
-    const { server, cache } = await createSetupWithSeries();
+    const { cache } = await createSetupWithSeries();
 
     assert.equal(cache.sourceIds.includes(OCCURRENCE_SOURCE_ID), false);
     const series = cache.eventsBySourceId.get(SERIES_SOURCE_ID);
     assert.equal(series.changedOccurrences.length, 1);
     assert.equal(series.changedOccurrences[0].title, "Weekly catch-up (moved)");
-    // The occurrence's details are fetched once, not again for its series.
-    const fetchCountOfOccurrence = server
-      .requestsFor("GetItem")
-      .flatMap((request) => request.body.ItemIds)
-      .filter((itemId) => itemId.Id === OCCURRENCE_SOURCE_ID).length;
-    assert.equal(fetchCountOfOccurrence, 1);
   });
 
-  it("is updated when only the occurrence changes", async () => {
-    const { server, cache, engine, occurrenceItem } = await createSetupWithSeries();
-    server.putItem({
-      ...occurrenceItem,
-      Subject: "Weekly catch-up (moved again)",
-      LastModifiedTime: minutesAfterStart(30),
-    });
+  it("is updated when the series is listed again after its occurrence changed", async () => {
+    const { server, cache, engine, seriesItem, occurrenceItem } = await createSetupWithSeries();
+    server.putItem({ ...occurrenceItem, Subject: "Weekly catch-up (moved again)" });
+    server.putItem({ ...seriesItem, LastModifiedTime: minutesAfterStart(30) });
 
     await syncSuccessfully(engine);
 
     const series = cache.eventsBySourceId.get(SERIES_SOURCE_ID);
     assert.equal(series.changedOccurrences[0].title, "Weekly catch-up (moved again)");
-    assert.equal(cache.sourceIds.includes(OCCURRENCE_SOURCE_ID), false);
   });
 
-  it("stays when a sync finds nothing new, and goes when the series is deleted", async () => {
-    const { server, cache, engine } = await createSetupWithSeries();
+  it("is not stored from an occurrence that is listed without it", async () => {
+    const log = createRecordingLog();
+    const { server, cache, engine } = createSyncSetup({ log });
+    const [occurrenceItem] = await loadFixtureItems("get-item-changed-occurrence.json");
+    addEvents(server, 2);
+    // Not seen from a real server; the listing is forced to name the occurrence.
+    server.putItem({ ...occurrenceItem, CalendarItemType: "Occurrence" });
 
     await syncSuccessfully(engine);
-    assert.ok(cache.sourceIds.includes(SERIES_SOURCE_ID));
 
-    server.removeItem(SERIES_SOURCE_ID);
-    server.removeItem(OCCURRENCE_SOURCE_ID);
-    await syncSuccessfully(engine);
-    assert.equal(cache.sourceIds.includes(SERIES_SOURCE_ID), false);
+    assert.deepEqual(cache.sourceIds, ["item-1", "item-2"]);
+    assert.ok(log.messages.some((message) => message.includes("without its series")));
   });
 });
 

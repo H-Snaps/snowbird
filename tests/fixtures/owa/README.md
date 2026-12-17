@@ -18,8 +18,8 @@ sanitised recordings from a real account, and these were brought into line:
 - the location arrives as `Location.DisplayName`;
 - the user's own answer arrives as the item's `ResponseType`, and
   `MyResponseType` was not sent;
-- a changed occurrence has both `RecurrenceId` and `OriginalStart`, and the
-  folder listing includes it as an item of its own.
+- a changed occurrence has both `RecurrenceId` and `OriginalStart`. The
+  folder listing does not name it; only its series is listed.
 
 The recordings themselves are not in the repository: they still carry the real
 dates and times of meetings.

@@ -3,8 +3,7 @@
 These checks need a real Thunderbird and a real Microsoft 365 work or school
 account. Version 1.0.0 was run through them on 2026-12-17 and passed all but
 sign-in renewal (check 6), which was still to be confirmed. Run them again
-after each update; version 1.0.1 changes how series are stored, so check 4
-matters most.
+after each update.
 
 Open the Error Console (Tools > Developer Tools > Error Console) before you
 start. Snowbird's log lines begin with `Snowbird:`.
@@ -21,7 +20,7 @@ this in a separate, throwaway profile; use those instead of this section.
    ```
 
 2. In Thunderbird 161 or later, open Add-ons and Themes, choose the gear menu,
-   then "Install Add-on From File", and pick `dist/snowbird-1.0.1.xpi`.
+   then "Install Add-on From File", and pick `dist/snowbird-1.0.2.xpi`.
 3. Accept the permissions prompt. The settings page opens by itself.
 
 If Thunderbird refuses the add-on's privileged part, check the preference

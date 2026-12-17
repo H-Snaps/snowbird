@@ -9,6 +9,7 @@ const HTTP_STATUS_UNAUTHORIZED = 401;
 const BEARER_PREFIX = "Bearer ";
 const DESCENDING = "Descending";
 const PROBE_METHOD = "HEAD";
+const OCCURRENCE_ITEM_TYPE = "Exception";
 
 function jsonResponse(content, status = HTTP_STATUS_OK) {
   return new Response(JSON.stringify(content), {
@@ -173,7 +174,11 @@ export class FakeOwaServer {
 
   #findItem(body) {
     const direction = body.SortOrder[0].Order === DESCENDING ? -1 : 1;
-    const sortedItems = [...this.#itemsById.values()].sort(
+    // A series' changed occurrences can be fetched but are not listed.
+    const listedItems = [...this.#itemsById.values()].filter(
+      (item) => item.CalendarItemType !== OCCURRENCE_ITEM_TYPE,
+    );
+    const sortedItems = listedItems.sort(
       (first, second) =>
         direction * (Date.parse(first.LastModifiedTime) - Date.parse(second.LastModifiedTime)),
     );

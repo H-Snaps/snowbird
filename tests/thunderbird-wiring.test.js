@@ -14,7 +14,6 @@ import { FakeThunderbird } from "./helpers/fake-thunderbird.js";
 import { minutesAfterStart, settle } from "./helpers/test-support.js";
 
 const EVENT_COUNT = 6;
-const EARLIER_CALENDAR_ID = "thunderbird-calendar-earlier";
 
 const server = new FakeOwaServer();
 const thunderbird = new FakeThunderbird(server);
@@ -36,14 +35,6 @@ describe("background script", () => {
     globalThis.browser = thunderbird.browser;
     globalThis.fetch = server.fetch;
     Object.defineProperty(globalThis, "navigator", { value: { onLine: true }, configurable: true });
-    // A calendar filled by an earlier version, holding an item it shouldn't.
-    thunderbird.calendars.set(EARLIER_CALENDAR_ID, {
-      name: "una.user@example.com",
-      itemsById: new Map([
-        ["uid-stale", { sourceId: "item-stale-occurrence", lastModified: null, title: "Stale" }],
-      ]),
-    });
-    thunderbird.storedValues.set("settings", { calendarId: EARLIER_CALENDAR_ID });
     for (let number = 1; number <= EVENT_COUNT; number += 1) {
       server.putSimpleEvent(`item-${number}`, minutesAfterStart(number));
     }
@@ -71,14 +62,6 @@ describe("background script", () => {
     assert.equal(reply.status.signInState, "signedIn");
     assert.equal(reply.status.accountAddress, "una.user@example.com");
     assert.equal(storedSettings().isSignedOut, false);
-  });
-
-  it("empties a calendar filled by an earlier version and fills it afresh", async () => {
-    await thunderbird.sendCommand("syncNow");
-
-    assert.equal(onlyCalendar().itemsById.has("uid-stale"), false);
-    assert.equal(storedSettings().calendarId, EARLIER_CALENDAR_ID);
-    assert.equal(storedSettings().cacheFormatVersion, 2);
   });
 
   it("names the calendar after the account and fills it", async () => {

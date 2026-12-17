@@ -19,7 +19,6 @@ const SETTINGS_KEY = "settings";
  * @property {boolean} isSignedOut - true until the user first signs in, and
  *   after they sign out; no silent sign-in is tried meanwhile.
  * @property {string|null} accountAddress - whose events the calendar holds.
- * @property {number|null} cacheFormatVersion - how the calendar was filled.
  */
 
 /** @type {Settings} */
@@ -30,7 +29,6 @@ const DEFAULT_SETTINGS = Object.freeze({
   calendarId: null,
   isSignedOut: true,
   accountAddress: null,
-  cacheFormatVersion: null,
 });
 
 /** @returns {Promise<Settings>} */

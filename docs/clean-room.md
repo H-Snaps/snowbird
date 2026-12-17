@@ -260,7 +260,7 @@ was recorded.
 
 | Point | Finding | Action |
 |---|---|---|
-| Listing | The folder listing includes a series' changed occurrences as items of their own (`CalendarItemType` `Exception`), contrary to spec 4.3. | Such an item is no longer stored as an event; its series is fetched and stored with the change. Each series' item id is kept in the sync state for this. |
+| Listing | The folder listing names series and single events only, as spec 4.3 says. A series' changed occurrences are fetched only through its `ModifiedOccurrences`. | No change, beyond a guard: an occurrence that is ever listed by itself is skipped with a warning. |
 | `MyResponseType` | Not sent, even though asked for. The item's own `ResponseType` carries the user's answer. | Read `MyResponseType`, then `ResponseType`. |
 | Location | Sent as `Location.DisplayName`, not `EnhancedLocation`. | Read either. |
 | `RecurrenceId` and `OriginalStart` | Both present on a changed occurrence and equal in all 757 cases. | No change; the open point from the first review is settled. |
@@ -269,9 +269,23 @@ was recorded.
 | Free/busy | Sent as `FreeBusyType`. | No change; already read. |
 | Listing fields | `TotalItemsInView`, `IndexedPagingOffset` and `IncludesLastItemInRange` are as the spec says. | No change. |
 | Item at the mark | Every check fetched the newest item again, with all 57 of its changed occurrences. | The items read at the mark are remembered in the sync state and not fetched again. |
-| Unchanged series | A series whose occurrence changed may keep its own modification time. | A series' modification time is now the latest of its own and its occurrences'. |
 
-All 780 recorded items convert, and the resulting iCalendar text parses.
+Every recorded series converts with its changed occurrences, the resulting
+iCalendar text parses, and each occurrence's original start falls on its
+series' rule.
+
+### A mistake made while reading them, and its correction
+
+The 99 responses come from two recorder sessions, and each session numbers
+its invented ids from 1. Ids were at first matched across both sessions, which
+made changed occurrences appear to be in the folder listing. Version 1.0.1 was
+built on that: it fetched a series for each listed occurrence, kept series ids
+in the sync state, and emptied and refilled an existing calendar once. Matched
+within each session, no occurrence is listed. Version 1.0.2 removes all of
+that. The other findings above do not depend on matching ids and stand.
+
+When reading recordings, never match invented values across sessions; the
+counter in each file name restarts at 1 with every session.
 
 Still unconfirmed by a recording: single and all-day events, cancelled
 occurrences, throttling and expired-session responses, and whether the server
