@@ -72,7 +72,29 @@ To start the test Thunderbird again later, for the restart check:
 /Applications/Thunderbird.app/Contents/MacOS/thunderbird -no-remote -profile "$HOME/snowbird-test-profile" &
 ```
 
-## 5. Clean up
+## 5. Keep the test profile as your normal one (optional)
+
+If the test went well and you want Thunderbird to open this profile from now
+on, swap it into the place of your default profile. This is the one way that
+was tried and worked; Thunderbird's own "Create Profile" wizard made a new,
+empty profile instead of using the chosen folder.
+
+Quit every Thunderbird, then run:
+
+```
+if pgrep -f "Thunderbird.app" > /dev/null; then echo "Thunderbird is still running. Quit it, then run this again."; else DEFAULT_PATH="$(grep -m1 '^Default=' "$HOME/Library/Thunderbird/installs.ini" 2>/dev/null | cut -d= -f2)"; DEFAULT_PROFILE="$HOME/Library/Thunderbird/$DEFAULT_PATH"; if [ -z "$DEFAULT_PATH" ] || [ ! -d "$DEFAULT_PROFILE" ] || [ ! -d "$HOME/snowbird-test-profile" ]; then echo "Could not find the default profile or the test profile. Nothing was changed."; else mv "$DEFAULT_PROFILE" "$DEFAULT_PROFILE.old" && mv "$HOME/snowbird-test-profile" "$DEFAULT_PROFILE" && echo "Done. Your earlier profile is now $DEFAULT_PROFILE.old"; fi; fi
+```
+
+It changes nothing while Thunderbird is running, or if it can't find both
+profiles. Otherwise it sets your earlier default profile aside with `.old`
+added to its name and gives the test profile its place. Thunderbird then opens
+the test profile, with the calendar and the sign-in, whenever it starts.
+
+The earlier profile is kept, not deleted. Remove the `.old` folder yourself
+once you're sure you want nothing from it. If you took this step, skip the
+clean-up below: the test profile is now your real one.
+
+## 6. Clean up
 
 Quit the test Thunderbird, then delete its profile. This removes the Snowbird
 calendar, its settings and the Microsoft session cookies. Files saved in
