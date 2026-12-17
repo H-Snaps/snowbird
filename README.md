@@ -43,6 +43,14 @@ To try it on macOS without touching your own profile, follow
 | `npm run vendor`  | Copies the bundled libraries from `node_modules` into `src/vendor`. |
 | `npm run package` | Builds the `.xpi` file in `dist`.                                   |
 
+## Builds and releases
+
+`.github/workflows/build.yml` runs the tests and the lint on every push and
+pull request. On `main` it also builds the `.xpi`, attaches it to the workflow
+run, and publishes a GitHub release tagged `v<version>` the first time a
+version in `manifest.json` appears there. To release, raise the version in
+`manifest.json` and `package.json` and merge to `main`.
+
 ## Layout
 
 ```

@@ -1,0 +1,70 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+# Tests every push and pull request. On main it also builds the add-on file
+# and, when manifest.json carries a version not yet released, publishes it.
+
+name: Build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 24
+
+jobs:
+  test:
+    name: Test and lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+
+  release:
+    name: Build the add-on file
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      # Needed to create the release and its tag.
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - run: npm run package
+      - name: Read the version from the manifest
+        id: version
+        run: echo "number=$(node -p "JSON.parse(require('fs').readFileSync('manifest.json', 'utf8')).version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: snowbird-${{ steps.version.outputs.number }}
+          path: dist/snowbird-${{ steps.version.outputs.number }}.xpi
+          if-no-files-found: error
+      - name: Publish a release when the version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            echo "Version $VERSION is already released; nothing to publish."
+          else
+            gh release create "v$VERSION" "dist/snowbird-$VERSION.xpi" \
+              --target "$GITHUB_SHA" \
+              --title "Snowbird $VERSION" \
+              --notes "Install unsigned in Thunderbird 161 or later: Add-ons and Themes, gear menu, Install Add-on From File."
+          fi
