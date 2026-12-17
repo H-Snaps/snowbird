@@ -297,3 +297,28 @@ On 2026-12-17, after checking them, the user approved committing four reduced
 files (`tests/fixtures/owa/recorded-*.json`). Their dates are moved by one
 fixed amount; times of day, weekday patterns and the time zone are real.
 `tests/fixtures/owa/README.md` says what else was done to them.
+
+## Why three libraries are bundled
+
+Reviewed on 2026-12-17. The decision, passed on by the session coordinating
+this work as the user's, is to keep all three as they are.
+
+- **ical.js.** Thunderbird's own copy does what spec 6.1 asks: the experiment
+  hands iCalendar text to Thunderbird's parser, which turns it into calendar
+  items. The bundled copy only writes that text. Thunderbird's copy is a
+  privileged module that the add-on's ordinary code can't load, and writing
+  the text in ordinary code keeps privileged code small (spec section 2) and
+  the conversion testable under Node (spec 6.3). The two copies differ in how
+  they expand some rules, which doesn't matter because Snowbird never expands
+  rules.
+- **luxon.** It gives an instant's wall-clock time and offset in a named time
+  zone, checks zone names, and finds the end of a day in a zone. `Intl` could
+  do this only with date arithmetic of our own, which the project conventions
+  advise against. ical.js's time zone support needs zone definitions that
+  only Thunderbird's privileged code has.
+- **windows-iana.** It carries the CLDR table that spec 4.5 requires for
+  turning Windows time zone names into IANA ones.
+
+Open for later: replacing luxon with `Temporal`, once it is confirmed that
+Thunderbird 161 has it and the Node version used for tests has it without a
+flag (Node 24 does not).
