@@ -1,0 +1,388 @@
+{
+  "_fixtureNote": "Recorded from a real account, then sanitised: personal values invented, dates shifted, unused fields dropped, lists trimmed.",
+  "Body": {
+    "__type": "GetItemResponse:#Exchange",
+    "ResponseMessages": {
+      "Items": [
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "UID": "invented-uid-1",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "invented-id-1"
+              },
+              "DateTimeStamp": "1998-10-29T15:18:00Z",
+              "Start": "1998-09-14T08:15:00Z",
+              "End": "1998-09-14T08:45:00Z",
+              "Subject": "invented-subject-1",
+              "Sensitivity": "Normal",
+              "Importance": "Normal",
+              "IsAllDayEvent": false,
+              "Body": {
+                "BodyType": "HTML",
+                "Value": "invented-body-1",
+                "IsTruncated": false
+              },
+              "FreeBusyType": "Busy",
+              "IsCancelled": false,
+              "CalendarItemType": "RecurringMaster",
+              "ResponseType": "Accept",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "invented-name-1",
+                  "EmailAddress": "person-1@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "RequiredAttendees": [
+                {
+                  "Mailbox": {
+                    "Name": "invented-name-1",
+                    "EmailAddress": "person-1@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Unknown"
+                },
+                {
+                  "Mailbox": {
+                    "Name": "invented-name-2",
+                    "EmailAddress": "person-2@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Accept"
+                },
+                {
+                  "Mailbox": {
+                    "Name": "invented-name-3",
+                    "EmailAddress": "person-3@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Unknown"
+                }
+              ],
+              "OptionalAttendees": [
+                {
+                  "Mailbox": {
+                    "Name": "invented-name-4",
+                    "EmailAddress": "person-4@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "OneOff"
+                  },
+                  "ResponseType": "Unknown"
+                },
+                {
+                  "Mailbox": {
+                    "Name": "invented-name-5",
+                    "EmailAddress": "person-5@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "OneOff"
+                  },
+                  "ResponseType": "Accept"
+                },
+                {
+                  "Mailbox": {
+                    "Name": "invented-name-6",
+                    "EmailAddress": "person-6@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "OneOff"
+                  },
+                  "ResponseType": "Accept"
+                }
+              ],
+              "DateTimeCreated": "1998-09-07T13:35:43Z",
+              "Recurrence": {
+                "RecurrencePattern": {
+                  "__type": "WeeklyRecurrence:#Exchange",
+                  "Interval": 1,
+                  "DaysOfWeek": "Monday Tuesday Thursday Friday",
+                  "FirstDayOfWeek": "Sunday"
+                },
+                "RecurrenceRange": {
+                  "__type": "NoEndRecurrence:#Exchange",
+                  "StartDate": "1998-09-14+01:00"
+                }
+              },
+              "ModifiedOccurrences": [
+                {
+                  "ItemId": {
+                    "__type": "ItemId:#Exchange",
+                    "Id": "invented-id-2"
+                  },
+                  "Start": "1998-09-14T08:15:00Z",
+                  "End": "1998-09-14T08:45:00Z",
+                  "OriginalStart": "1998-09-14T08:15:00Z"
+                },
+                {
+                  "ItemId": {
+                    "__type": "ItemId:#Exchange",
+                    "Id": "invented-id-3"
+                  },
+                  "Start": "1998-09-15T08:15:00Z",
+                  "End": "1998-09-15T08:45:00Z",
+                  "OriginalStart": "1998-09-15T08:15:00Z"
+                },
+                {
+                  "ItemId": {
+                    "__type": "ItemId:#Exchange",
+                    "Id": "invented-id-4"
+                  },
+                  "Start": "1998-09-17T08:15:00Z",
+                  "End": "1998-09-17T08:45:00Z",
+                  "OriginalStart": "1998-09-17T08:15:00Z"
+                }
+              ],
+              "LastModifiedTime": "1998-12-17T09:51:16Z",
+              "StartTimeZone": {
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London",
+                "Id": "GMT Standard Time"
+              },
+              "EndTimeZone": {
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London",
+                "Id": "GMT Standard Time"
+              },
+              "IsOnlineMeeting": true,
+              "Location": {
+                "DisplayName": "invented-name-7"
+              },
+              "TextBody": {
+                "BodyType": "Text",
+                "Value": "invented-body-2",
+                "IsTruncated": false
+              }
+            }
+          ]
+        },
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "UID": "invented-uid-2",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "invented-id-5"
+              },
+              "DateTimeStamp": "1998-12-17T10:30:47Z",
+              "Start": "1998-12-17T10:45:00Z",
+              "End": "1998-12-17T11:00:00Z",
+              "Subject": "invented-subject-2",
+              "Sensitivity": "Normal",
+              "Importance": "High",
+              "IsAllDayEvent": false,
+              "Body": {
+                "BodyType": "HTML",
+                "Value": "invented-body-3",
+                "IsTruncated": false
+              },
+              "FreeBusyType": "Free",
+              "IsCancelled": true,
+              "CalendarItemType": "RecurringMaster",
+              "ResponseType": "Accept",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "invented-name-1",
+                  "EmailAddress": "person-1@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "RequiredAttendees": [
+                {
+                  "Mailbox": {
+                    "Name": "invented-name-1",
+                    "EmailAddress": "person-1@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Unknown"
+                },
+                {
+                  "Mailbox": {
+                    "Name": "invented-name-8",
+                    "EmailAddress": "person-7@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Accept"
+                }
+              ],
+              "DateTimeCreated": "1998-12-17T10:27:37Z",
+              "Recurrence": {
+                "RecurrencePattern": {
+                  "__type": "WeeklyRecurrence:#Exchange",
+                  "Interval": 1,
+                  "DaysOfWeek": "Monday Tuesday Wednesday Thursday Friday",
+                  "FirstDayOfWeek": "Sunday"
+                },
+                "RecurrenceRange": {
+                  "__type": "NoEndRecurrence:#Exchange",
+                  "StartDate": "1998-12-17Z"
+                }
+              },
+              "ModifiedOccurrences": [
+                {
+                  "ItemId": {
+                    "__type": "ItemId:#Exchange",
+                    "Id": "invented-id-6"
+                  },
+                  "Start": "1998-12-18T11:15:00Z",
+                  "End": "1998-12-18T11:30:00Z",
+                  "OriginalStart": "1998-12-18T10:45:00Z"
+                },
+                {
+                  "ItemId": {
+                    "__type": "ItemId:#Exchange",
+                    "Id": "invented-id-7"
+                  },
+                  "Start": "1998-12-21T10:45:00Z",
+                  "End": "1998-12-21T11:00:00Z",
+                  "OriginalStart": "1998-12-21T10:45:00Z"
+                }
+              ],
+              "LastModifiedTime": "1998-12-17T10:32:10Z",
+              "StartTimeZone": {
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London",
+                "Id": "GMT Standard Time"
+              },
+              "EndTimeZone": {
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London",
+                "Id": "GMT Standard Time"
+              },
+              "IsOnlineMeeting": true,
+              "Location": {
+                "DisplayName": "invented-name-7"
+              },
+              "TextBody": {
+                "BodyType": "Text",
+                "Value": "invented-body-4",
+                "IsTruncated": false
+              }
+            }
+          ]
+        },
+        {
+          "__type": "ItemInfoResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "Items": [
+            {
+              "__type": "CalendarItem:#Exchange",
+              "UID": "invented-uid-3",
+              "ItemId": {
+                "__type": "ItemId:#Exchange",
+                "Id": "invented-id-8"
+              },
+              "DateTimeStamp": "1998-11-30T10:56:29Z",
+              "Start": "1998-12-08T15:00:00Z",
+              "End": "1998-12-08T16:00:00Z",
+              "Subject": "invented-subject-3",
+              "Sensitivity": "Normal",
+              "Importance": "Normal",
+              "IsAllDayEvent": false,
+              "Body": {
+                "BodyType": "HTML",
+                "Value": "invented-body-5",
+                "IsTruncated": false
+              },
+              "FreeBusyType": "Busy",
+              "IsCancelled": false,
+              "CalendarItemType": "RecurringMaster",
+              "ResponseType": "Accept",
+              "Organizer": {
+                "Mailbox": {
+                  "Name": "invented-name-9",
+                  "EmailAddress": "person-8@example.com",
+                  "RoutingType": "SMTP",
+                  "MailboxType": "Mailbox"
+                }
+              },
+              "RequiredAttendees": [
+                {
+                  "Mailbox": {
+                    "Name": "invented-name-9",
+                    "EmailAddress": "person-8@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Unknown"
+                },
+                {
+                  "Mailbox": {
+                    "Name": "invented-name-10",
+                    "EmailAddress": "person-9@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Unknown"
+                },
+                {
+                  "Mailbox": {
+                    "Name": "invented-name-11",
+                    "EmailAddress": "person-10@example.com",
+                    "RoutingType": "SMTP",
+                    "MailboxType": "Mailbox"
+                  },
+                  "ResponseType": "Accept"
+                }
+              ],
+              "DateTimeCreated": "1998-11-30T10:56:33Z",
+              "Recurrence": {
+                "RecurrencePattern": {
+                  "__type": "RelativeMonthlyRecurrence:#Exchange",
+                  "Interval": 3,
+                  "DaysOfWeek": "Tuesday",
+                  "DayOfWeekIndex": "Second"
+                },
+                "RecurrenceRange": {
+                  "__type": "EndDateRecurrence:#Exchange",
+                  "EndDate": "1999-12-31Z",
+                  "StartDate": "1998-12-08Z"
+                }
+              },
+              "ModifiedOccurrences": [
+                {
+                  "ItemId": {
+                    "__type": "ItemId:#Exchange",
+                    "Id": "invented-id-9"
+                  },
+                  "Start": "1998-12-18T15:30:00Z",
+                  "End": "1998-12-18T16:30:00Z",
+                  "OriginalStart": "1998-12-08T15:00:00Z"
+                }
+              ],
+              "LastModifiedTime": "1998-12-17T10:33:13Z",
+              "StartTimeZone": {
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London",
+                "Id": "GMT Standard Time"
+              },
+              "EndTimeZone": {
+                "Name": "(UTC+00:00) Dublin, Edinburgh, Lisbon, London",
+                "Id": "GMT Standard Time"
+              },
+              "IsOnlineMeeting": true,
+              "Location": {
+                "DisplayName": "invented-name-12"
+              },
+              "TextBody": {
+                "BodyType": "Text",
+                "Value": "invented-body-6",
+                "IsTruncated": false
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

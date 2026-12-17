@@ -1,0 +1,47 @@
+{
+  "_fixtureNote": "Recorded from a real account, then sanitised: personal values invented, dates shifted, unused fields dropped, lists trimmed.",
+  "Body": {
+    "__type": "FindItemResponse:#Exchange",
+    "ResponseMessages": {
+      "Items": [
+        {
+          "__type": "FindItemResponseMessage:#Exchange",
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success",
+          "RootFolder": {
+            "__type": "FindItemParentWrapper:#Exchange",
+            "IncludesLastItemInRange": true,
+            "IndexedPagingOffset": 3,
+            "TotalItemsInView": 3,
+            "Items": [
+              {
+                "__type": "CalendarItem:#Exchange",
+                "ItemId": {
+                  "__type": "ItemId:#Exchange",
+                  "Id": "invented-id-8"
+                },
+                "LastModifiedTime": "1998-12-17T10:33:13Z"
+              },
+              {
+                "__type": "CalendarItem:#Exchange",
+                "ItemId": {
+                  "__type": "ItemId:#Exchange",
+                  "Id": "invented-id-5"
+                },
+                "LastModifiedTime": "1998-12-17T10:32:10Z"
+              },
+              {
+                "__type": "CalendarItem:#Exchange",
+                "ItemId": {
+                  "__type": "ItemId:#Exchange",
+                  "Id": "invented-id-1"
+                },
+                "LastModifiedTime": "1998-12-17T09:51:16Z"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

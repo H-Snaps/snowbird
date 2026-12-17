@@ -290,3 +290,10 @@ counter in each file name restarts at 1 with every session.
 Still unconfirmed by a recording: single and all-day events, cancelled
 occurrences, throttling and expired-session responses, and whether the server
 changes a series' modification time when one occurrence changes.
+
+### Fixtures taken from them
+
+On 2026-12-17, after checking them, the user approved committing four reduced
+files (`tests/fixtures/owa/recorded-*.json`). Their dates are moved by one
+fixed amount; times of day, weekday patterns and the time zone are real.
+`tests/fixtures/owa/README.md` says what else was done to them.

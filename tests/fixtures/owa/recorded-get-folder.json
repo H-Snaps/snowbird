@@ -1,0 +1,27 @@
+{
+  "_fixtureNote": "Recorded from a real account, then sanitised: personal values invented, dates shifted, unused fields dropped, lists trimmed.",
+  "Body": {
+    "__type": "GetFolderResponse:#Exchange",
+    "ResponseMessages": {
+      "Items": [
+        {
+          "__type": "FolderInfoResponseMessage:#Exchange",
+          "Folders": [
+            {
+              "__type": "CalendarFolder:#Exchange",
+              "FolderId": {
+                "__type": "FolderId:#Exchange",
+                "Id": "invented-id-10"
+              },
+              "DisplayName": "invented-name-14",
+              "TotalCount": 3,
+              "ChildFolderCount": 0
+            }
+          ],
+          "ResponseCode": "NoError",
+          "ResponseClass": "Success"
+        }
+      ]
+    }
+  }
+}
